@@ -1097,25 +1097,25 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-extrabold text-slate-700">
-                    الموديل
+                    الرقم التسلسلي
                   </label>
                   <input
                     type="text"
                     value={intakeModel}
                     onChange={(e) => setIntakeModel(e.target.value)}
-                    placeholder="مثال: Voltronic / LG"
+                    placeholder="مثال: SN-847291"
                     className="w-full min-h-[46px] px-3.5 rounded-[14px] border border-slate-200 bg-slate-50 text-sm font-bold"
                   />
                 </div>
                 <div className="space-y-1.5">
                   <label className="block text-xs font-extrabold text-slate-700">
-                    القدرة / المواصفة
+                    الموديل والمواصفات
                   </label>
                   <input
                     type="text"
                     value={intakePower}
                     onChange={(e) => setIntakePower(e.target.value)}
-                    placeholder="مثال: 3 كيلو / 550 وات / 4K"
+                    placeholder="مثال: Voltronic / 3 كيلو"
                     className="w-full min-h-[46px] px-3.5 rounded-[14px] border border-slate-200 bg-slate-50 text-sm font-bold"
                   />
                 </div>

@@ -1,18 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <defs>
-    <linearGradient id="warshaBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0B7449" />
-      <stop offset="100%" stop-color="#1A7F4B" />
-    </linearGradient>
-  </defs>
-  <rect width="128" height="128" rx="28" fill="url(#warshaBg)" />
-  <circle cx="64" cy="64" r="46" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2" />
+  <rect width="128" height="128" rx="28" fill="#0A7048" />
   <path
-    d="M36 92L74 54a16 16 0 0 1 20-21l-9 9 6 6 9-9a16 16 0 0 1-21 20L41 97a5 5 0 0 1-5-5z"
+    d="M22 52L64 26l42 26v48H22V52z"
+    fill="#105F3E"
+    stroke="#0F2A22"
+    stroke-width="3.5"
+    stroke-linejoin="round"
+  />
+  <path d="M18 53L64 24l46 29" fill="none" stroke="#E2E8F0" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="34" y="64" width="60" height="36" rx="4" fill="#86EFAC" fill-opacity="0.28" stroke="#FFFFFF" stroke-width="3" />
+  <rect x="42" y="84" width="44" height="6" rx="2" fill="#FFFFFF" />
+  <path d="M51 84v14M77 84v14" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" />
+  <path
+    d="M54 53l16-16a6 6 0 0 1 8 8l-3 3 2 2 3-3a6 6 0 0 1-8 8L56 71a3 3 0 0 1-4-4z"
     fill="#FFFFFF"
   />
-  <path
-    d="M44 30l-12 22h14l-6 20 18-26H44l8-16z"
-    fill="#FBBF24"
-  />
+  <path d="M65 55l-5 9h5l-2 8 7-10h-5l3-7z" fill="#FBBF24" />
 </svg>

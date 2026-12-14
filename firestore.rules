@@ -27,6 +27,16 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'htctrdg@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
     function isAllowedWorkshop(merchantId) {
       return isValidMerchantId(merchantId);
     }
@@ -354,40 +364,44 @@ service cloud.firestore {
 
     // Isolated per-workshop workspace keyed by deterministic SHA-256 workshop merchantId
     match /workshops/{merchantId} {
-      allow get: if isAllowedWorkshop(merchantId);
-      allow list: if false;
-      allow create: if isAllowedWorkshop(merchantId) && isValidWorkshopProfile(incoming(), merchantId);
-      allow update: if isAllowedWorkshop(merchantId)
+      allow get: if isAdmin() || isAllowedWorkshop(merchantId);
+      allow list: if isAdmin();
+      allow create: if (isAdmin() || isAllowedWorkshop(merchantId)) && isValidWorkshopProfile(incoming(), merchantId);
+      allow update: if (isAdmin() || isAllowedWorkshop(merchantId))
         && isValidWorkshopProfile(incoming(), merchantId)
         && incoming().merchantId == existing().merchantId
         && (!('registeredAt' in existing()) || incoming().registeredAt == existing().registeredAt)
         && (
-          !('subscriptionStatus' in existing()) ||
-          existing().subscriptionStatus != 'trial' ||
-          incoming().subscriptionStatus != 'trial' ||
-          !('expiresAt' in existing()) ||
-          incoming().expiresAt == existing().expiresAt
-        )
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'merchantName',
-          'ownerName',
-          'shopName',
-          'businessType',
-          'city',
-          'phoneNumber',
-          'deviceId',
-          'deviceFingerprint',
-          'subscriptionStatus',
-          'planDays',
-          'registeredAt',
-          'expiresAt',
-          'pendingPlan',
-          'pendingAmount',
-          'paymentReportedAt',
-          'activatedAt',
-          'clientUpdatedAt',
-          'updatedAt'
-        ]);
+          isAdmin() || (
+            (
+              !('subscriptionStatus' in existing()) ||
+              existing().subscriptionStatus != 'trial' ||
+              incoming().subscriptionStatus != 'trial' ||
+              !('expiresAt' in existing()) ||
+              incoming().expiresAt == existing().expiresAt
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'merchantName',
+              'ownerName',
+              'shopName',
+              'businessType',
+              'city',
+              'phoneNumber',
+              'deviceId',
+              'deviceFingerprint',
+              'subscriptionStatus',
+              'planDays',
+              'registeredAt',
+              'expiresAt',
+              'pendingPlan',
+              'pendingAmount',
+              'paymentReportedAt',
+              'activatedAt',
+              'clientUpdatedAt',
+              'updatedAt'
+            ])
+          )
+        );
       allow delete: if false;
 
       match /spare_parts/{partId} {

@@ -62,6 +62,8 @@ import { AdminLoginModal } from './components/AdminLoginModal';
 import { GlassPinLockModal } from './components/GlassPinLockModal';
 import { WelcomeInstallModal } from './components/WelcomeInstallModal';
 import { UserGuideModal } from './components/UserGuideModal';
+import { signOut } from 'firebase/auth';
+import { auth, FIREBASE_ADMIN_TOKEN } from './firebase';
 import { YemeniShopIcon } from './components/YemeniShopIcon';
 import { HomeScreen } from './screens/HomeScreen';
 import { CustomersScreen } from './screens/CustomersScreen';
@@ -689,7 +691,12 @@ export default function App() {
       <AdminDashboard
         adminToken={adminToken}
         onTokenRotated={(nextToken) => setAdminToken(nextToken)}
-        onLogout={() => setAdminToken(null)}
+        onLogout={() => {
+          if (adminToken === FIREBASE_ADMIN_TOKEN) {
+            void signOut(auth).catch(() => {});
+          }
+          setAdminToken(null);
+        }}
       />
     );
   }

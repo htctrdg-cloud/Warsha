@@ -4,6 +4,8 @@ import {
   doc,
   getDoc,
   getDocFromServer,
+  getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -1186,6 +1188,90 @@ export async function adminUpdateMerchantInFirestore(
     ...merchant,
     registeredAt: lockedRegisteredAt,
   };
+}
+
+export async function adminListFirestoreWorkshops(
+  maxCount = 200
+): Promise<MerchantSession[]> {
+  try {
+    const q = query(collection(db, 'workshops'), limit(maxCount));
+    const snap = await getDocs(q);
+    const items: MerchantSession[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const docSnap of snap.docs) {
+      const d = docSnap.data() as Record<string, unknown>;
+      const parsed = parseMerchantDocToSession(
+        docSnap.id,
+        d,
+        typeof d.phoneNumber === 'string' ? d.phoneNumber : '',
+        undefined,
+        null
+      );
+
+      if (parsed) {
+        items.push({
+          ...parsed,
+          remainingDays: getRemainingDays(parsed.expiresAt),
+        });
+        continue;
+      }
+
+      if (typeof d.merchantName === 'string' || typeof d.phoneNumber === 'string') {
+        const regIso =
+          typeof d.registeredAt === 'string' && d.registeredAt
+            ? d.registeredAt
+            : typeof d.clientUpdatedAt === 'string' && d.clientUpdatedAt
+              ? d.clientUpdatedAt
+              : nowIso;
+        const expIso =
+          typeof d.expiresAt === 'string' && d.expiresAt
+            ? d.expiresAt
+            : new Date(Date.parse(regIso) + TRIAL_DURATION_MS).toISOString();
+        const fallbackParsed = parseMerchantDocToSession(
+          docSnap.id,
+          {
+            ...d,
+            registeredAt: regIso,
+            expiresAt: expIso,
+          },
+          typeof d.phoneNumber === 'string' ? d.phoneNumber : '',
+          undefined,
+          null
+        );
+        if (fallbackParsed) {
+          items.push({
+            ...fallbackParsed,
+            remainingDays: getRemainingDays(fallbackParsed.expiresAt),
+          });
+        }
+      }
+    }
+
+    const rank: Record<MerchantSubscriptionStatus, number> = {
+      pending_payment: 0,
+      trial: 1,
+      active: 2,
+      suspended: 3,
+    };
+
+    items.sort((a, b) => {
+      const rDiff = (rank[a.status] ?? 9) - (rank[b.status] ?? 9);
+      if (rDiff !== 0) return rDiff;
+      if (a.status === 'pending_payment' && b.status === 'pending_payment') {
+        const aPay = Date.parse(a.paymentReportedAt || '') || 0;
+        const bPay = Date.parse(b.paymentReportedAt || '') || 0;
+        if (aPay !== bPay) return bPay - aPay;
+      }
+      const aReg = Date.parse(a.registeredAt) || 0;
+      const bReg = Date.parse(b.registeredAt) || 0;
+      return bReg - aReg;
+    });
+
+    return items;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workshops');
+  }
 }
 
 export function subscribeShopData(

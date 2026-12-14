@@ -18,7 +18,9 @@ import {
 } from 'lucide-react';
 import { formatArabicDate } from '../types';
 import { apiFetchJson, isServerUnavailableError } from '../lib/api';
+import { ADMIN_AUTHORIZED_EMAIL, auth, FIREBASE_ADMIN_TOKEN } from '../firebase';
 import {
+  adminListFirestoreWorkshops,
   adminUpdateMerchantInFirestore,
   lookupFirestoreMerchantByPhone,
   type MerchantSession,
@@ -72,12 +74,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookupBusy, setLookupBusy] = useState(false);
 
+  const isFirebaseAdminMode = adminToken === FIREBASE_ADMIN_TOKEN;
+
   const fetchMerchants = useCallback(async (silent = false) => {
     if (!silent) {
       setLoading(true);
       setError(null);
     }
     try {
+      if (isFirebaseAdminMode) {
+        const currentEmail = auth.currentUser?.email?.trim().toLowerCase();
+        if (!auth.currentUser?.emailVerified || currentEmail !== ADMIN_AUTHORIZED_EMAIL.toLowerCase()) {
+          onLogout();
+          return;
+        }
+        const list = await adminListFirestoreWorkshops(200);
+        setMerchants(list);
+        return;
+      }
+
       const { status, ok, data } = await apiFetchJson<{
         ok?: boolean;
         merchants?: MerchantSession[];
@@ -94,12 +109,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return;
       }
       setMerchants(data.merchants ?? []);
-    } catch {
-      if (!silent) setError('تعذر الاتصال بالخادم');
+    } catch (err) {
+      if (!silent) {
+        const msg = err instanceof Error ? err.message : '';
+        if (isFirebaseAdminMode && /permission-denied|insufficient permissions/i.test(msg)) {
+          setError(
+            'تم رفض الصلاحية من قواعد Firestore. يرجى تحديث قواعد الحماية (firestore.rules) في مشروع warsha-abu.'
+          );
+        } else {
+          setError(
+            isFirebaseAdminMode
+              ? 'تعذر تحميل قائمة الورش من السحابة، تأكد من الاتصال بالإنترنت'
+              : 'تعذر الاتصال بالخادم'
+          );
+        }
+      }
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [adminToken, onLogout]);
+  }, [adminToken, isFirebaseAdminMode, onLogout]);
 
   useEffect(() => {
     void fetchMerchants();
@@ -184,7 +212,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         pendingAmount: null,
       };
 
-      if (merchant.id && merchant.id.startsWith('m_')) {
+      if (!isFirebaseAdminMode && merchant.id && merchant.id.startsWith('m_')) {
         try {
           const { status, ok, data } = await apiFetchJson<{
             ok?: boolean;
@@ -242,7 +270,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             : 'suspended',
       };
 
-      if (merchant.id && merchant.id.startsWith('m_')) {
+      if (!isFirebaseAdminMode && merchant.id && merchant.id.startsWith('m_')) {
         try {
           const { status, ok, data } = await apiFetchJson<{
             ok?: boolean;
@@ -285,7 +313,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         deviceFingerprint: null,
       };
 
-      if (merchant.id && merchant.id.startsWith('m_')) {
+      if (!isFirebaseAdminMode && merchant.id && merchant.id.startsWith('m_')) {
         try {
           const { status, ok, data } = await apiFetchJson<{
             ok?: boolean;
@@ -421,7 +449,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 لوحة الأدمن — ورشة الإصلاح
               </h1>
               <p className="text-[11px] sm:text-xs text-white/85 font-semibold truncate">
-                إدارة الورش وتأكيد مدفوعات محفظة جيب (90 / 180 يوم)
+                {isFirebaseAdminMode
+                  ? 'وضع السحابة المجاني (Google Auth) — تأكيد مدفوعات 90 / 180 يوم'
+                  : 'إدارة الورش وتأكيد مدفوعات محفظة جيب (90 / 180 يوم)'}
               </p>
             </div>
           </div>
@@ -453,7 +483,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* Top Admin Controls */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className={isFirebaseAdminMode ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-2 gap-3'}>
           <button
             type="button"
             onClick={() => void fetchMerchants()}
@@ -463,17 +493,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span>تحديث القائمة</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setMasterChangeErr(null);
-              setShowChangeMasterModal(true);
-            }}
-            className="min-h-[54px] px-4 rounded-[16px] bg-slate-900 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-xs active:scale-[0.98] transition-transform"
-          >
-            <KeyRound className="w-4 h-4" />
-            <span>تغيير كود الأدمن</span>
-          </button>
+          {!isFirebaseAdminMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setMasterChangeErr(null);
+                setShowChangeMasterModal(true);
+              }}
+              className="min-h-[54px] px-4 rounded-[16px] bg-slate-900 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-xs active:scale-[0.98] transition-transform"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>تغيير كود الأدمن</span>
+            </button>
+          )}
         </div>
 
         {/* Lookup cloud merchant directly by phone number */}

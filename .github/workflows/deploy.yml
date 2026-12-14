@@ -1,0 +1,230 @@
+name: Deploy Warsha to Firebase & Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - production
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-warsha-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-firebase:
+    name: Build & Deploy Firebase Hosting + Firestore Rules
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Validate Firestore security rules
+        run: npx eslint firestore.rules
+
+      - name: Build frontend
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL }}
+        run: npm run build
+
+      - name: Resolve and validate Firebase credentials
+        id: creds
+        env:
+          SA_DEFAULT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SA_PROJECT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WARSHA_ABU }}
+          SA_GCP: ${{ secrets.GCP_SA_KEY }}
+          FB_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const outFile = process.env.GITHUB_OUTPUT;
+            const tmpDir = process.env.RUNNER_TEMP || "/tmp";
+            const candidates = [
+              ["FIREBASE_SERVICE_ACCOUNT", process.env.SA_DEFAULT || ""],
+              ["FIREBASE_SERVICE_ACCOUNT_WARSHA_ABU", process.env.SA_PROJECT || ""],
+              ["GCP_SA_KEY", process.env.SA_GCP || ""],
+              ["FIREBASE_TOKEN", process.env.FB_TOKEN || ""],
+            ];
+
+            const repairMultilineJson = (input) => {
+              const cleaned = input
+                .replace(/[\uFEFF\u200B-\u200F\u202A-\u202E]/g, "")
+                .replace(/[\u201C\u201D]/g, "\"")
+                .trim();
+              let out = "";
+              let inString = false;
+              let escaped = false;
+              for (let i = 0; i < cleaned.length; i++) {
+                const ch = cleaned[i];
+                if (escaped) {
+                  out += ch;
+                  escaped = false;
+                  continue;
+                }
+                if (ch === "\\" && inString) {
+                  out += ch;
+                  escaped = true;
+                  continue;
+                }
+                if (ch === "\"") {
+                  inString = !inString;
+                  out += ch;
+                  continue;
+                }
+                if (!inString && ch === "\u00A0") {
+                  out += " ";
+                  continue;
+                }
+                if (inString && ch === "\r") {
+                  continue;
+                }
+                if (inString && ch === "\n") {
+                  out += "\\n";
+                  continue;
+                }
+                out += ch;
+              }
+              return out;
+            };
+
+            const tryParseSa = (raw) => {
+              const attempts = [raw, repairMultilineJson(raw)];
+              if (!raw.startsWith("{")) {
+                try {
+                  const decoded = Buffer.from(raw, "base64").toString("utf8").trim();
+                  attempts.push(decoded, repairMultilineJson(decoded));
+                } catch {}
+              }
+              for (const text of attempts) {
+                if (!text.startsWith("{")) continue;
+                try {
+                  const obj = JSON.parse(text);
+                  if (obj && obj.type === "service_account" && obj.client_email && obj.private_key) {
+                    return obj;
+                  }
+                } catch {}
+              }
+              return null;
+            };
+
+            let resolvedMode = "";
+            let diagnostic = "";
+
+            for (const [name, rawVal] of candidates) {
+              const val = rawVal.trim();
+              if (!val) continue;
+
+              const sa = tryParseSa(val);
+              if (sa) {
+                const saPath = path.join(tmpDir, "sa.json");
+                fs.writeFileSync(saPath, JSON.stringify(sa), { mode: 0o600 });
+                console.log("Using Service Account JSON from secret:", name, "(project_id:", sa.project_id || "unknown", ")");
+                resolvedMode = "sa";
+                break;
+              }
+
+              if (val.startsWith("1//") || val.startsWith("ya29.")) {
+                const tokenPath = path.join(tmpDir, "fb_token");
+                fs.writeFileSync(tokenPath, val, { mode: 0o600 });
+                console.log("Using Firebase CLI/OAuth token from secret:", name);
+                resolvedMode = "token";
+                break;
+              }
+
+              if (val.startsWith("AIza")) {
+                diagnostic = `Secret ${name} contains a Firebase Web API Key instead of a Service Account JSON.`;
+              } else if (val.startsWith("{")) {
+                const hasWebConfig = /apiKey|authDomain|messagingSenderId/.test(val);
+                const hasPrivateKey = /private_key|BEGIN PRIVATE KEY/.test(val);
+                const endsWithBrace = val.endsWith("}");
+                if (hasWebConfig && !hasPrivateKey) {
+                  diagnostic = `Secret ${name} contains firebaseConfig (web client config) instead of a Service Account Private Key JSON.`;
+                } else if (!endsWithBrace) {
+                  diagnostic = `Secret ${name} was cut off / truncated before the closing "}" during copy-paste (length: ${val.length} chars). Re-copy the entire .json file.`;
+                } else {
+                  let parseReason = "invalid JSON syntax";
+                  try {
+                    JSON.parse(repairMultilineJson(val));
+                    parseReason = "JSON parsed, but missing required fields (type: service_account, client_email, private_key)";
+                  } catch (err) {
+                    parseReason = err && err.message ? err.message : "invalid JSON syntax";
+                  }
+                  diagnostic = `Secret ${name} could not be used: ${parseReason}`;
+                }
+              }
+            }
+
+            if (!resolvedMode) {
+              console.error("::error::" + (diagnostic || "No valid Firebase credentials found in secrets."));
+              process.exit(1);
+            }
+
+            fs.appendFileSync(outFile, `mode=${resolvedMode}\n`);
+          '
+
+      - name: Deploy Hosting to warsha-abu
+        run: |
+          if [ "${{ steps.creds.outputs.mode }}" = "sa" ]; then
+            export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+            npx --yes firebase-tools deploy --only hosting --project warsha-abu --force --non-interactive
+          else
+            FB_TOKEN="$(cat "$RUNNER_TEMP/fb_token")"
+            npx --yes firebase-tools deploy --only hosting --project warsha-abu --token "$FB_TOKEN" --force --non-interactive
+          fi
+
+      - name: Deploy Firestore Rules to warsha-abu
+        continue-on-error: true
+        run: |
+          if [ "${{ steps.creds.outputs.mode }}" = "sa" ]; then
+            export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+            npx --yes firebase-tools deploy --only firestore:rules --project warsha-abu --force --non-interactive
+          else
+            FB_TOKEN="$(cat "$RUNNER_TEMP/fb_token")"
+            npx --yes firebase-tools deploy --only firestore:rules --project warsha-abu --token "$FB_TOKEN" --force --non-interactive
+          fi
+
+      - name: Cleanup temporary credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json" "$RUNNER_TEMP/fb_token"
+
+  deploy-cloud-run:
+    name: Deploy Full-Stack Server to Cloud Run (Optional)
+    if: ${{ vars.ENABLE_CLOUD_RUN == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT || secrets.FIREBASE_SERVICE_ACCOUNT_WARSHA_ABU || secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy warsha-web \
+            --source . \
+            --project warsha-abu \
+            --region "${{ vars.CLOUD_RUN_REGION || 'europe-west1' }}" \
+            --allow-unauthenticated \
+            --set-env-vars "NODE_ENV=production" \
+            --set-secrets "ACTIVATION_SALT=ACTIVATION_SALT:latest,MASTER_ADMIN_CODE_HASH=MASTER_ADMIN_CODE_HASH:latest,SESSION_SECRET=SESSION_SECRET:latest"

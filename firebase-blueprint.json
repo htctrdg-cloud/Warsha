@@ -1,0 +1,755 @@
+{
+  "entities": {
+    "WorkshopProfile": {
+      "title": "WorkshopProfile",
+      "description": "Standalone repair workshop profile, specialty settings, bound device identity, and subscription state isolated under workshops/{merchantId}.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "merchantName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "shopName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "businessType": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "deviceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "deviceFingerprint": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "enum": ["trial", "pending_payment", "active", "suspended"]
+        },
+        "planDays": {
+          "type": "number"
+        },
+        "registeredAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "expiresAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "pendingPlan": {
+          "type": "number"
+        },
+        "pendingAmount": {
+          "type": "number"
+        },
+        "paymentReportedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "activatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["merchantId", "merchantName", "city", "clientUpdatedAt", "updatedAt"]
+    },
+    "WorkshopDeviceTrial": {
+      "title": "WorkshopDeviceTrial",
+      "description": "Immutable per-device trial registration record for standalone repair workshops preventing trial resets after cache clearing.",
+      "type": "object",
+      "properties": {
+        "deviceKey": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "deviceFingerprint": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "shopName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "trialStartedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "trialExpiresAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "deviceKey",
+        "deviceId",
+        "merchantId",
+        "trialStartedAt",
+        "trialExpiresAt",
+        "clientUpdatedAt",
+        "updatedAt"
+      ]
+    },
+    "SparePart": {
+      "title": "SparePart",
+      "description": "Workshop spare part item with cost price, selling price, stock level, and last-write-wins timestamp.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "costPrice": {
+          "type": "number"
+        },
+        "sellingPrice": {
+          "type": "number"
+        },
+        "profit": {
+          "type": "number"
+        },
+        "stock": {
+          "type": "number"
+        },
+        "inventoryCategory": {
+          "type": "string",
+          "enum": ["spare_part"]
+        },
+        "isCustom": {
+          "type": "boolean"
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["merchantId", "name", "unit", "clientUpdatedAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Workshop customer with debt balance and status flags.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "totalDebt": {
+          "type": "number"
+        },
+        "lastPaymentDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "isBlocked": {
+          "type": "boolean"
+        },
+        "isArchived": {
+          "type": "boolean"
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["merchantId", "name", "totalDebt", "isBlocked", "isArchived", "clientUpdatedAt", "updatedAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Recorded direct spare part sale or repair settlement with payment method and profit details.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "totalSelling": {
+          "type": "number"
+        },
+        "totalCost": {
+          "type": "number"
+        },
+        "totalProfit": {
+          "type": "number"
+        },
+        "paid": {
+          "type": "number"
+        },
+        "remaining": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "jeeb", "onecash", "kuraimi", "mfloos", "bank", "other"]
+        },
+        "transferNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "manualNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "itemsSummary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "department": {
+          "type": "string",
+          "enum": ["repair", "direct_parts"]
+        },
+        "date": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "isDebt": {
+          "type": "boolean"
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["merchantId", "customerName", "totalSelling", "totalCost", "totalProfit", "paid", "remaining", "paymentMethod", "date", "isDebt", "clientUpdatedAt", "updatedAt"]
+    },
+    "DebtEntry": {
+      "title": "DebtEntry",
+      "description": "Customer debt repayment or forgiveness entry under workshops/{merchantId}/debts.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "jeeb", "onecash", "kuraimi", "mfloos", "bank", "other"]
+        },
+        "date": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "isForgiven": {
+          "type": "boolean"
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["merchantId", "customerId", "amount", "paymentMethod", "date", "isForgiven", "clientUpdatedAt", "updatedAt"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Daily workshop spare parts and consumables purchase record.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "department": {
+          "type": "string",
+          "enum": ["repair", "direct_parts"]
+        },
+        "date": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["merchantId", "amount", "date", "clientUpdatedAt", "updatedAt"]
+    },
+    "RepairDeviceCategory": {
+      "title": "RepairDeviceCategory",
+      "description": "Editable repair main device category.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["merchantId", "name", "clientUpdatedAt", "updatedAt"]
+    },
+    "RepairOrder": {
+      "title": "RepairOrder",
+      "description": "Device repair intake and service sheet with immediate customer ledger debit.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackingNumber": {
+          "type": "number"
+        },
+        "customerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "deviceCategory": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "power": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "faultDescription": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "receivedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "hasWarranty": {
+          "type": "boolean"
+        },
+        "warrantyDuration": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "partsUsedJson": {
+          "type": "string",
+          "maxLength": 100000
+        },
+        "partsTotal": {
+          "type": "number"
+        },
+        "repairFee": {
+          "type": "number"
+        },
+        "totalCost": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["under_repair", "ready", "delivered", "cancelled"]
+        },
+        "repairedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "deliveredAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "merchantId",
+        "trackingNumber",
+        "customerId",
+        "customerName",
+        "deviceCategory",
+        "receivedAt",
+        "hasWarranty",
+        "partsTotal",
+        "repairFee",
+        "totalCost",
+        "status",
+        "clientUpdatedAt",
+        "updatedAt"
+      ]
+    },
+    "ReceiptVoucher": {
+      "title": "ReceiptVoucher",
+      "description": "Immutable sequential receipt voucher and negative reversal entry.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voucherNumber": {
+          "type": "number"
+        },
+        "customerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "repairId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "amount": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "jeeb", "onecash", "kuraimi", "mfloos", "bank", "other"]
+        },
+        "paymentDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "reasonLabel": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "isReversal": {
+          "type": "boolean"
+        },
+        "reversesVoucherId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reversesVoucherNumber": {
+          "type": "number"
+        },
+        "reversedByVoucherId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reversedByVoucherNumber": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "merchantId",
+        "voucherNumber",
+        "customerId",
+        "customerName",
+        "amount",
+        "paymentMethod",
+        "paymentDate",
+        "isReversal",
+        "createdAt",
+        "clientUpdatedAt",
+        "updatedAt"
+      ]
+    },
+    "ClosedDay": {
+      "title": "ClosedDay",
+      "description": "Immutable manually closed business day summary and snapshot.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dayDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "openedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "closedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "totalSales": {
+          "type": "number"
+        },
+        "totalProfit": {
+          "type": "number"
+        },
+        "totalPurchases": {
+          "type": "number"
+        },
+        "salesCount": {
+          "type": "number"
+        },
+        "purchasesCount": {
+          "type": "number"
+        },
+        "detailsJson": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "isLocked": {
+          "type": "boolean"
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["merchantId", "dayDate", "openedAt", "closedAt", "totalSales", "totalProfit", "totalPurchases", "salesCount", "purchasesCount", "isLocked", "clientUpdatedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/workshops/{merchantId}": {
+      "schema": { "$ref": "#/entities/WorkshopProfile" },
+      "description": "Isolated workshop profile and account document keyed by deterministic workshop merchantId."
+    },
+    "/workshop_device_trials/{deviceKey}": {
+      "schema": { "$ref": "#/entities/WorkshopDeviceTrial" },
+      "description": "Per-device immutable trial window lock for workshops keyed by deviceId or deviceFingerprint."
+    },
+    "/workshops/{merchantId}/spare_parts/{partId}": {
+      "schema": { "$ref": "#/entities/SparePart" },
+      "description": "Workshop spare parts inventory catalog."
+    },
+    "/workshops/{merchantId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Workshop customers and their debt totals."
+    },
+    "/workshops/{merchantId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/Sale" },
+      "description": "Workshop direct spare part sales and repair settlements."
+    },
+    "/workshops/{merchantId}/debts/{debtId}": {
+      "schema": { "$ref": "#/entities/DebtEntry" },
+      "description": "Workshop customer debt repayments and forgiveness entries."
+    },
+    "/workshops/{merchantId}/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Daily workshop spare parts and consumables purchases."
+    },
+    "/workshops/{merchantId}/repair_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/RepairDeviceCategory" },
+      "description": "Workshop repair device categories."
+    },
+    "/workshops/{merchantId}/repairs/{repairId}": {
+      "schema": { "$ref": "#/entities/RepairOrder" },
+      "description": "Workshop device repair intake orders and sheets."
+    },
+    "/workshops/{merchantId}/receipt_vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/ReceiptVoucher" },
+      "description": "Immutable sequential receipt vouchers and reversal entries."
+    },
+    "/workshops/{merchantId}/closed_days/{dayId}": {
+      "schema": { "$ref": "#/entities/ClosedDay" },
+      "description": "Immutable manually closed business day summaries."
+    }
+  }
+}

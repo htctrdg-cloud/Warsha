@@ -1,0 +1,16 @@
+runConfig:
+  minInstances: 0
+  maxInstances: 3
+  concurrency: 80
+  cpu: 1
+  memoryMiB: 512
+
+env:
+  - variable: NODE_ENV
+    value: production
+  - variable: ACTIVATION_SALT
+    secret: ACTIVATION_SALT
+  - variable: MASTER_ADMIN_CODE_HASH
+    secret: MASTER_ADMIN_CODE_HASH
+  - variable: SESSION_SECRET
+    secret: SESSION_SECRET

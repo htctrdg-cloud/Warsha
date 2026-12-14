@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="warshaBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B7449" />
+      <stop offset="100%" stop-color="#1A7F4B" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#warshaBg)" />
+  <circle cx="64" cy="64" r="46" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2" />
+  <path
+    d="M36 92L74 54a16 16 0 0 1 20-21l-9 9 6 6 9-9a16 16 0 0 1-21 20L41 97a5 5 0 0 1-5-5z"
+    fill="#FFFFFF"
+  />
+  <path
+    d="M44 30l-12 22h14l-6 20 18-26H44l8-16z"
+    fill="#FBBF24"
+  />
+</svg>

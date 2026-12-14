@@ -1,0 +1,398 @@
+export type AppScreen = 'home' | 'customers' | 'new_sale' | 'products' | 'debts' | 'history';
+export type ActiveView = AppScreen | 'repairs';
+
+export type ProductCategory = 'spare_part';
+export type DepartmentType = 'repair' | 'direct_parts';
+
+export type RepairStatus = 'under_repair' | 'ready' | 'delivered' | 'cancelled';
+
+export interface RepairDeviceCategory {
+  id: string;
+  name: string;
+  isDefault?: boolean;
+  updatedAt: string;
+}
+
+export interface RepairPartUsage {
+  id: string;
+  productId: string;
+  partName: string;
+  unit: string;
+  quantity: number;
+  costPriceAtTime: number | null;
+  suggestedSellPrice: number | null;
+  appliedSellPrice: number;
+  totalSelling: number;
+  totalCost: number;
+  addedAt: string;
+}
+
+export interface RepairOrder {
+  id: string;
+  trackingNumber: number;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  deviceCategory: string;
+  model: string;
+  power: string;
+  faultDescription: string;
+  receivedAt: string;
+  hasWarranty: boolean;
+  warrantyDuration: string;
+  partsUsed: RepairPartUsage[];
+  partsTotal: number;
+  repairFee: number;
+  totalCost: number;
+  status: RepairStatus;
+  repairedAt: string | null;
+  deliveredAt: string | null;
+  notes: string;
+  updatedAt: string;
+}
+
+export interface ReceiptVoucher {
+  id: string;
+  voucherNumber: number;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  repairId: string | null;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  paymentDate: string;
+  reasonLabel: string;
+  note: string;
+  isReversal: boolean;
+  reversesVoucherId: string | null;
+  reversesVoucherNumber: number | null;
+  reversedByVoucherId: string | null;
+  reversedByVoucherNumber: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PaymentMethod =
+  | 'cash'
+  | 'jeeb'
+  | 'onecash'
+  | 'kuraimi'
+  | 'mfloos'
+  | 'bank'
+  | 'other';
+
+export interface PaymentMethodMeta {
+  id: PaymentMethod;
+  label: string;
+  shortLabel: string;
+  isWallet: boolean;
+}
+
+export const PAYMENT_METHODS: PaymentMethodMeta[] = [
+  { id: 'cash', label: 'نقدي', shortLabel: 'نقدي', isWallet: false },
+  { id: 'jeeb', label: 'محفظة جيب', shortLabel: 'جيب', isWallet: true },
+  { id: 'onecash', label: 'ون كاش OneCash', shortLabel: 'ون كاش', isWallet: true },
+  { id: 'kuraimi', label: 'الكريمي جوالي', shortLabel: 'الكريمي', isWallet: true },
+  { id: 'mfloos', label: 'أم فلوس', shortLabel: 'أم فلوس', isWallet: true },
+  { id: 'bank', label: 'تحويل', shortLabel: 'تحويل', isWallet: true },
+  { id: 'other', label: 'أخرى', shortLabel: 'أخرى', isWallet: false },
+];
+
+export function getPaymentMethodLabel(method: PaymentMethod): string {
+  return PAYMENT_METHODS.find((m) => m.id === method)?.label ?? 'نقدي';
+}
+
+export function getPaymentMethodShort(method: PaymentMethod): string {
+  return PAYMENT_METHODS.find((m) => m.id === method)?.shortLabel ?? 'نقدي';
+}
+
+export function isWalletPayment(method: PaymentMethod): boolean {
+  return PAYMENT_METHODS.find((m) => m.id === method)?.isWallet ?? false;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  unit: string;
+  note: string;
+  costPrice: number | null;
+  sellingPrice: number | null;
+  stock: number | null;
+  inventoryCategory?: ProductCategory;
+  isCustom?: boolean;
+  updatedAt: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  totalDebt: number;
+  lastPaymentDate: string | null;
+  isBlocked: boolean;
+  isArchived: boolean;
+  updatedAt: string;
+}
+
+export interface SaleItem {
+  productId: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  costPrice: number;
+  sellingPrice: number;
+  totalCost: number;
+  totalSelling: number;
+  profit: number;
+}
+
+export interface Sale {
+  id: string;
+  customerId: string | null;
+  customerName: string;
+  totalSelling: number;
+  totalCost: number;
+  totalProfit: number;
+  paid: number;
+  remaining: number;
+  paymentMethod: PaymentMethod;
+  transferNote: string;
+  manualNote: string;
+  itemsSummary: string;
+  itemsList: SaleItem[];
+  department?: DepartmentType;
+  date: string;
+  isDebt: boolean;
+  updatedAt: string;
+}
+
+export interface Payment {
+  id: string;
+  customerId: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  date: string;
+  note: string;
+  isForgiven: boolean;
+  updatedAt: string;
+}
+
+export interface PurchaseAdjustment {
+  productId?: string;
+  name: string;
+  quantity: number;
+  isNew?: boolean;
+}
+
+export interface Purchase {
+  id: string;
+  amount: number;
+  note: string;
+  adjustedItems?: PurchaseAdjustment[];
+  ignoredItems?: string[];
+  department?: DepartmentType;
+  date: string;
+  updatedAt: string;
+}
+
+export interface ClosedDaySaleSnapshot {
+  id: string;
+  customerName: string;
+  totalSelling: number;
+  totalProfit: number;
+  paid: number;
+  remaining: number;
+  paymentMethod: PaymentMethod;
+  itemsSummary: string;
+  manualNote: string;
+  department?: DepartmentType;
+  date: string;
+}
+
+export interface ClosedDayPurchaseSnapshot {
+  id: string;
+  amount: number;
+  note: string;
+  adjustedItems?: PurchaseAdjustment[];
+  ignoredItems?: string[];
+  department?: DepartmentType;
+  date: string;
+}
+
+export interface ClosedDayPaymentSnapshot {
+  id: string;
+  customerId: string;
+  customerName?: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  note: string;
+  date: string;
+}
+
+export interface ClosedDayVoucherSnapshot {
+  id: string;
+  voucherNumber: number;
+  customerId: string;
+  customerName: string;
+  repairId: string | null;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  reasonLabel: string;
+  note: string;
+  isReversal: boolean;
+  reversesVoucherNumber: number | null;
+  reversedByVoucherNumber: number | null;
+  paymentDate: string;
+}
+
+export interface ClosedDayRecord {
+  id: string;
+  dayDate: string;
+  openedAt: string;
+  closedAt: string;
+  totalSales: number;
+  totalProfit: number;
+  totalPurchases: number;
+  totalDebtCollected?: number;
+  openingCashBalance?: number;
+  cashInToday?: number;
+  cashOutToday?: number;
+  closingCashBalance?: number;
+  salesCount: number;
+  purchasesCount: number;
+  paymentsCount?: number;
+  vouchersCount?: number;
+  saleIds: string[];
+  purchaseIds: string[];
+  paymentIds: string[];
+  voucherIds?: string[];
+  salesSnapshot: ClosedDaySaleSnapshot[];
+  purchasesSnapshot: ClosedDayPurchaseSnapshot[];
+  paymentsSnapshot?: ClosedDayPaymentSnapshot[];
+  vouchersSnapshot?: ClosedDayVoucherSnapshot[];
+  isLocked: true;
+  updatedAt: string;
+}
+
+export interface ShopProfile {
+  merchantName: string;
+  ownerName?: string;
+  shopName?: string;
+  businessType?: string;
+  city: string;
+  onboardingDone: boolean;
+}
+
+export function formatRiyal(amount: number): string {
+  const rounded = Math.round(amount);
+  return rounded.toLocaleString('en-US');
+}
+
+export function formatArabicDate(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  const months = [
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
+  return `${date.getDate()} ${months[date.getMonth()]}`;
+}
+
+export function formatArabicFullDate(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return `${formatArabicDate(isoDate)} ${date.getFullYear()}`;
+}
+
+export function formatArabicTime(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '';
+  let hours = date.getHours();
+  const minutes = date.getMinutes().toString().padStart(2, '0');
+  const period = hours >= 12 ? 'م' : 'ص';
+  hours = hours % 12 || 12;
+  return `${hours}:${minutes} ${period}`;
+}
+
+export function daysSince(isoDate: string | null): number {
+  if (!isoDate) return 0;
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return 0;
+  const diffMs = Date.now() - date.getTime();
+  return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+}
+
+export function isSameDay(isoA: string, dateB: Date): boolean {
+  const a = new Date(isoA);
+  return (
+    a.getFullYear() === dateB.getFullYear() &&
+    a.getMonth() === dateB.getMonth() &&
+    a.getDate() === dateB.getDate()
+  );
+}
+
+export function isWithinDays(isoA: string, days: number): boolean {
+  const a = new Date(isoA);
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
+  return a.getTime() >= start.getTime();
+}
+
+export function normalizeYemenPhone(phone: string): string {
+  const cleanDigits = phone.replace(/[^\d]/g, '');
+  let normalized = cleanDigits;
+  if (cleanDigits.startsWith('7') && cleanDigits.length === 9) {
+    normalized = `967${cleanDigits}`;
+  } else if (cleanDigits.startsWith('07') && cleanDigits.length === 10) {
+    normalized = `967${cleanDigits.slice(1)}`;
+  }
+  return normalized;
+}
+
+export function buildWhatsAppUrl(phone: string, customerName: string, debtAmount: number): string {
+  const normalized = normalizeYemenPhone(phone);
+  const message = `هلا ${customerName}، باقي عليك ${formatRiyal(debtAmount)} ريال من حساب الورشة، الله يحفظك مر علينا اليوم، شكراً`;
+  const encoded = encodeURIComponent(message);
+  return normalized ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+
+export function buildReceiptVoucherShareText(params: {
+  shopName: string;
+  customerName: string;
+  amount: number;
+  reasonLabel: string;
+  paymentDate: string;
+  remainingDebt: number;
+}): string {
+  const shop = params.shopName.trim() || 'ورشة الإصلاح';
+  const dateLabel = formatArabicFullDate(params.paymentDate);
+  const reason = params.reasonLabel.trim() || 'حساب الورشة';
+  return [
+    `ورشة ${shop} - `,
+    `استلمنا من ${params.customerName} مبلغ ${formatRiyal(Math.abs(params.amount))} ريال، مقابل ${reason}، بتاريخ ${dateLabel}.`,
+    `المتبقي عليك: ${formatRiyal(Math.max(0, params.remainingDebt))} ريال.`,
+    `شكراً لتعاملك معنا.`,
+  ].join('\n');
+}
+
+export function buildReceiptWhatsAppUrl(phone: string, text: string): string {
+  const normalized = normalizeYemenPhone(phone);
+  const encoded = encodeURIComponent(text);
+  return normalized ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+
+export function buildReceiptSmsUrl(phone: string, text: string): string {
+  const cleanPhone = phone.replace(/[^\d+]/g, '');
+  const encoded = encodeURIComponent(text);
+  return cleanPhone ? `sms:${cleanPhone}?body=${encoded}` : `sms:?body=${encoded}`;
+}

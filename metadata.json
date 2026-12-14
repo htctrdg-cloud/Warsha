@@ -1,0 +1,8 @@
+{
+  "name": "Remix دكاني - Dukkani",
+  "description": "دفتر الحسابات اليومي البسيط لأصحاب المحلات والبقالات والصيدليات في اليمن — يعمل بدون إنترنت ويزامن مع السحابة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

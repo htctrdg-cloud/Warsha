@@ -1,0 +1,530 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net - Default Deny (isolates /workshops from any legacy collections)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMerchantId(merchantId) {
+      return merchantId is string && merchantId.size() >= 32 && merchantId.size() <= 128 && merchantId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDeviceKey(deviceKey) {
+      return deviceKey is string && deviceKey.size() >= 16 && deviceKey.size() <= 128 && deviceKey.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAllowedWorkshop(merchantId) {
+      return isValidMerchantId(merchantId);
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['cash', 'jeeb', 'onecash', 'kuraimi', 'mfloos', 'bank', 'other'];
+    }
+
+    function isValidSubscriptionStatus(status) {
+      return status in ['trial', 'pending_payment', 'active', 'suspended'];
+    }
+
+    function isValidRepairStatus(status) {
+      return status in ['under_repair', 'ready', 'delivered', 'cancelled'];
+    }
+
+    function isValidDepartment(department) {
+      return department in ['repair', 'direct_parts'];
+    }
+
+    function isValidWorkshopProfile(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'merchantName', 'city', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'merchantId',
+          'merchantName',
+          'ownerName',
+          'shopName',
+          'businessType',
+          'city',
+          'phoneNumber',
+          'deviceId',
+          'deviceFingerprint',
+          'subscriptionStatus',
+          'planDays',
+          'registeredAt',
+          'expiresAt',
+          'pendingPlan',
+          'pendingAmount',
+          'paymentReportedAt',
+          'activatedAt',
+          'clientUpdatedAt',
+          'updatedAt'
+        ])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && data.merchantName is string && data.merchantName.size() >= 1 && data.merchantName.size() <= 100
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 100))
+        && (!('shopName' in data) || (data.shopName is string && data.shopName.size() <= 100))
+        && (!('businessType' in data) || (data.businessType is string && data.businessType.size() <= 60))
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 60
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30))
+        && (!('deviceId' in data) || data.deviceId == null || (data.deviceId is string && data.deviceId.size() <= 128))
+        && (!('deviceFingerprint' in data) || data.deviceFingerprint == null || (data.deviceFingerprint is string && data.deviceFingerprint.size() <= 128))
+        && (!('subscriptionStatus' in data) || isValidSubscriptionStatus(data.subscriptionStatus))
+        && (!('planDays' in data) || (data.planDays is number && data.planDays in [15, 30, 90, 180]))
+        && (!('registeredAt' in data) || (data.registeredAt is string && data.registeredAt.size() <= 40))
+        && (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 40))
+        && (!('pendingPlan' in data) || data.pendingPlan == null || (data.pendingPlan is number && data.pendingPlan in [90, 180]))
+        && (!('pendingAmount' in data) || data.pendingAmount == null || (data.pendingAmount is number && data.pendingAmount >= 0))
+        && (!('paymentReportedAt' in data) || data.paymentReportedAt == null || (data.paymentReportedAt is string && data.paymentReportedAt.size() <= 40))
+        && (!('activatedAt' in data) || data.activatedAt == null || (data.activatedAt is string && data.activatedAt.size() <= 40))
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidWorkshopDeviceTrial(data, deviceKey) {
+      return data.keys().hasAll(['deviceKey', 'deviceId', 'merchantId', 'trialStartedAt', 'trialExpiresAt', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'deviceKey',
+          'deviceId',
+          'deviceFingerprint',
+          'merchantId',
+          'phoneNumber',
+          'shopName',
+          'trialStartedAt',
+          'trialExpiresAt',
+          'clientUpdatedAt',
+          'updatedAt'
+        ])
+        && data.deviceKey == deviceKey
+        && isValidDeviceKey(data.deviceKey)
+        && data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
+        && (!('deviceFingerprint' in data) || (data.deviceFingerprint is string && data.deviceFingerprint.size() <= 128))
+        && isValidMerchantId(data.merchantId)
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30))
+        && (!('shopName' in data) || (data.shopName is string && data.shopName.size() <= 100))
+        && data.trialStartedAt is string && data.trialStartedAt.size() >= 1 && data.trialStartedAt.size() <= 40
+        && data.trialExpiresAt is string && data.trialExpiresAt.size() >= 1 && data.trialExpiresAt.size() <= 40
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSparePart(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'name', 'unit', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['merchantId', 'name', 'unit', 'note', 'costPrice', 'sellingPrice', 'profit', 'stock', 'inventoryCategory', 'isCustom', 'clientUpdatedAt', 'updatedAt'])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && (!('costPrice' in data) || data.costPrice == null || (data.costPrice is number && data.costPrice >= 0))
+        && (!('sellingPrice' in data) || data.sellingPrice == null || (data.sellingPrice is number && data.sellingPrice >= 0))
+        && (!('profit' in data) || data.profit == null || data.profit is number)
+        && (!('stock' in data) || data.stock == null || (data.stock is number && data.stock >= 0))
+        && (!('inventoryCategory' in data) || data.inventoryCategory == 'spare_part')
+        && (!('isCustom' in data) || data.isCustom is bool)
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCustomer(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'name', 'totalDebt', 'isBlocked', 'isArchived', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['merchantId', 'name', 'phone', 'totalDebt', 'lastPaymentDate', 'isBlocked', 'isArchived', 'clientUpdatedAt', 'updatedAt'])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && data.totalDebt is number && data.totalDebt >= 0
+        && (!('lastPaymentDate' in data) || data.lastPaymentDate == null || (data.lastPaymentDate is string && data.lastPaymentDate.size() <= 40))
+        && data.isBlocked is bool
+        && data.isArchived is bool
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSale(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'customerName', 'totalSelling', 'totalCost', 'totalProfit', 'paid', 'remaining', 'paymentMethod', 'date', 'isDebt', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['merchantId', 'customerId', 'customerName', 'totalSelling', 'totalCost', 'totalProfit', 'paid', 'remaining', 'paymentMethod', 'transferNote', 'manualNote', 'itemsSummary', 'department', 'date', 'isDebt', 'clientUpdatedAt', 'updatedAt'])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && (!('customerId' in data) || data.customerId == null || (data.customerId is string && data.customerId.size() <= 128))
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.totalSelling is number && data.totalSelling >= 0
+        && data.totalCost is number && data.totalCost >= 0
+        && data.totalProfit is number
+        && data.paid is number && data.paid >= 0
+        && data.remaining is number && data.remaining >= 0
+        && isValidPaymentMethod(data.paymentMethod)
+        && (!('transferNote' in data) || (data.transferNote is string && data.transferNote.size() <= 200))
+        && (!('manualNote' in data) || (data.manualNote is string && data.manualNote.size() <= 300))
+        && (!('itemsSummary' in data) || (data.itemsSummary is string && data.itemsSummary.size() <= 500))
+        && (!('department' in data) || isValidDepartment(data.department))
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 40
+        && data.isDebt is bool
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidDebtEntry(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'customerId', 'amount', 'paymentMethod', 'date', 'isForgiven', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['merchantId', 'customerId', 'amount', 'paymentMethod', 'date', 'note', 'isForgiven', 'clientUpdatedAt', 'updatedAt'])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && isValidId(data.customerId)
+        && data.amount is number && data.amount >= 0
+        && isValidPaymentMethod(data.paymentMethod)
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 40
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && data.isForgiven is bool
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPurchase(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'amount', 'date', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['merchantId', 'amount', 'note', 'department', 'date', 'clientUpdatedAt', 'updatedAt'])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && data.amount is number && data.amount >= 0
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && (!('department' in data) || isValidDepartment(data.department))
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 40
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRepairCategory(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'name', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['merchantId', 'name', 'isDefault', 'clientUpdatedAt', 'updatedAt'])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && (!('isDefault' in data) || data.isDefault is bool)
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRepairOrder(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'trackingNumber', 'customerId', 'customerName', 'deviceCategory', 'receivedAt', 'hasWarranty', 'partsTotal', 'repairFee', 'totalCost', 'status', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'merchantId',
+          'trackingNumber',
+          'customerId',
+          'customerName',
+          'customerPhone',
+          'deviceCategory',
+          'model',
+          'power',
+          'faultDescription',
+          'receivedAt',
+          'hasWarranty',
+          'warrantyDuration',
+          'partsUsedJson',
+          'partsTotal',
+          'repairFee',
+          'totalCost',
+          'status',
+          'repairedAt',
+          'deliveredAt',
+          'notes',
+          'clientUpdatedAt',
+          'updatedAt'
+        ])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && data.trackingNumber is number && data.trackingNumber >= 1
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 30))
+        && data.deviceCategory is string && data.deviceCategory.size() >= 1 && data.deviceCategory.size() <= 100
+        && (!('model' in data) || (data.model is string && data.model.size() <= 120))
+        && (!('power' in data) || (data.power is string && data.power.size() <= 100))
+        && (!('faultDescription' in data) || (data.faultDescription is string && data.faultDescription.size() <= 500))
+        && data.receivedAt is string && data.receivedAt.size() >= 1 && data.receivedAt.size() <= 40
+        && data.hasWarranty is bool
+        && (!('warrantyDuration' in data) || (data.warrantyDuration is string && data.warrantyDuration.size() <= 100))
+        && (!('partsUsedJson' in data) || (data.partsUsedJson is string && data.partsUsedJson.size() <= 100000))
+        && data.partsTotal is number && data.partsTotal >= 0
+        && data.repairFee is number && data.repairFee >= 0
+        && data.totalCost is number && data.totalCost >= 0
+        && isValidRepairStatus(data.status)
+        && (!('repairedAt' in data) || data.repairedAt == null || (data.repairedAt is string && data.repairedAt.size() <= 40))
+        && (!('deliveredAt' in data) || data.deliveredAt == null || (data.deliveredAt is string && data.deliveredAt.size() <= 40))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidReceiptVoucher(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'voucherNumber', 'customerId', 'customerName', 'amount', 'paymentMethod', 'paymentDate', 'isReversal', 'createdAt', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'merchantId',
+          'voucherNumber',
+          'customerId',
+          'customerName',
+          'customerPhone',
+          'repairId',
+          'amount',
+          'paymentMethod',
+          'paymentDate',
+          'reasonLabel',
+          'note',
+          'isReversal',
+          'reversesVoucherId',
+          'reversesVoucherNumber',
+          'reversedByVoucherId',
+          'reversedByVoucherNumber',
+          'createdAt',
+          'clientUpdatedAt',
+          'updatedAt'
+        ])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && data.voucherNumber is number && data.voucherNumber >= 1
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 30))
+        && (!('repairId' in data) || data.repairId == null || (data.repairId is string && data.repairId.size() <= 128))
+        && data.amount is number && data.amount != 0
+        && isValidPaymentMethod(data.paymentMethod)
+        && data.paymentDate is string && data.paymentDate.size() >= 1 && data.paymentDate.size() <= 40
+        && (!('reasonLabel' in data) || (data.reasonLabel is string && data.reasonLabel.size() <= 200))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.isReversal is bool
+        && ((data.isReversal == false && data.amount > 0) || (data.isReversal == true && data.amount < 0))
+        && (!('reversesVoucherId' in data) || data.reversesVoucherId == null || (data.reversesVoucherId is string && data.reversesVoucherId.size() <= 128))
+        && (!('reversesVoucherNumber' in data) || data.reversesVoucherNumber == null || (data.reversesVoucherNumber is number && data.reversesVoucherNumber >= 1))
+        && (!('reversedByVoucherId' in data) || data.reversedByVoucherId == null || (data.reversedByVoucherId is string && data.reversedByVoucherId.size() <= 128))
+        && (!('reversedByVoucherNumber' in data) || data.reversedByVoucherNumber == null || (data.reversedByVoucherNumber is number && data.reversedByVoucherNumber >= 1))
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 40
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidClosedDay(data, merchantId) {
+      return data.keys().hasAll(['merchantId', 'dayDate', 'openedAt', 'closedAt', 'totalSales', 'totalProfit', 'totalPurchases', 'salesCount', 'purchasesCount', 'isLocked', 'clientUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['merchantId', 'dayDate', 'openedAt', 'closedAt', 'totalSales', 'totalProfit', 'totalPurchases', 'salesCount', 'purchasesCount', 'detailsJson', 'isLocked', 'clientUpdatedAt', 'updatedAt'])
+        && data.merchantId == merchantId
+        && isValidMerchantId(data.merchantId)
+        && data.dayDate is string && data.dayDate.size() >= 1 && data.dayDate.size() <= 40
+        && data.openedAt is string && data.openedAt.size() >= 1 && data.openedAt.size() <= 40
+        && data.closedAt is string && data.closedAt.size() >= 1 && data.closedAt.size() <= 40
+        && data.totalSales is number && data.totalSales >= 0
+        && data.totalProfit is number
+        && data.totalPurchases is number && data.totalPurchases >= 0
+        && data.salesCount is number && data.salesCount >= 0
+        && data.purchasesCount is number && data.purchasesCount >= 0
+        && (!('detailsJson' in data) || (data.detailsJson is string && data.detailsJson.size() <= 200000))
+        && data.isLocked is bool && data.isLocked == true
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() >= 1 && data.clientUpdatedAt.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    // Per-device immutable trial lock for standalone repair workshops (keyed by deviceId or deviceFingerprint)
+    match /workshop_device_trials/{deviceKey} {
+      allow get: if isValidDeviceKey(deviceKey);
+      allow list: if false;
+      allow create: if isValidDeviceKey(deviceKey) && isValidWorkshopDeviceTrial(incoming(), deviceKey);
+      allow update: if isValidDeviceKey(deviceKey)
+        && isValidWorkshopDeviceTrial(incoming(), deviceKey)
+        && incoming().deviceKey == existing().deviceKey
+        && incoming().trialStartedAt == existing().trialStartedAt
+        && incoming().trialExpiresAt == existing().trialExpiresAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'deviceId',
+          'deviceFingerprint',
+          'merchantId',
+          'phoneNumber',
+          'shopName',
+          'clientUpdatedAt',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Isolated per-workshop workspace keyed by deterministic SHA-256 workshop merchantId
+    match /workshops/{merchantId} {
+      allow get: if isAllowedWorkshop(merchantId);
+      allow list: if false;
+      allow create: if isAllowedWorkshop(merchantId) && isValidWorkshopProfile(incoming(), merchantId);
+      allow update: if isAllowedWorkshop(merchantId)
+        && isValidWorkshopProfile(incoming(), merchantId)
+        && incoming().merchantId == existing().merchantId
+        && (!('registeredAt' in existing()) || incoming().registeredAt == existing().registeredAt)
+        && (
+          !('subscriptionStatus' in existing()) ||
+          existing().subscriptionStatus != 'trial' ||
+          incoming().subscriptionStatus != 'trial' ||
+          !('expiresAt' in existing()) ||
+          incoming().expiresAt == existing().expiresAt
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'merchantName',
+          'ownerName',
+          'shopName',
+          'businessType',
+          'city',
+          'phoneNumber',
+          'deviceId',
+          'deviceFingerprint',
+          'subscriptionStatus',
+          'planDays',
+          'registeredAt',
+          'expiresAt',
+          'pendingPlan',
+          'pendingAmount',
+          'paymentReportedAt',
+          'activatedAt',
+          'clientUpdatedAt',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /spare_parts/{partId} {
+        allow get: if isAllowedWorkshop(merchantId) && isValidId(partId);
+        allow list: if isValidMerchantId(merchantId) && resource.data.merchantId == merchantId;
+        allow create: if isAllowedWorkshop(merchantId) && isValidId(partId) && isValidSparePart(incoming(), merchantId);
+        allow update: if isAllowedWorkshop(merchantId) && isValidId(partId)
+          && isValidSparePart(incoming(), merchantId)
+          && incoming().merchantId == existing().merchantId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'unit', 'note', 'costPrice', 'sellingPrice', 'profit', 'stock', 'inventoryCategory', 'isCustom', 'clientUpdatedAt', 'updatedAt']);
+        allow delete: if isAllowedWorkshop(merchantId) && isValidId(partId);
+      }
+
+      match /customers/{customerId} {
+        allow get: if isAllowedWorkshop(merchantId) && isValidId(customerId);
+        allow list: if isValidMerchantId(merchantId) && resource.data.merchantId == merchantId;
+        allow create: if isAllowedWorkshop(merchantId) && isValidId(customerId) && isValidCustomer(incoming(), merchantId);
+        allow update: if isAllowedWorkshop(merchantId) && isValidId(customerId)
+          && isValidCustomer(incoming(), merchantId)
+          && incoming().merchantId == existing().merchantId
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'clientUpdatedAt', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['totalDebt', 'lastPaymentDate', 'clientUpdatedAt', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['isBlocked', 'isArchived', 'clientUpdatedAt', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'totalDebt', 'lastPaymentDate', 'isBlocked', 'isArchived', 'clientUpdatedAt', 'updatedAt'])
+          );
+        allow delete: if isAllowedWorkshop(merchantId) && isValidId(customerId);
+      }
+
+      match /sales/{saleId} {
+        allow get: if isAllowedWorkshop(merchantId) && isValidId(saleId);
+        allow list: if isValidMerchantId(merchantId) && resource.data.merchantId == merchantId;
+        allow create: if isAllowedWorkshop(merchantId) && isValidId(saleId) && isValidSale(incoming(), merchantId);
+        allow update: if isAllowedWorkshop(merchantId) && isValidId(saleId)
+          && isValidSale(incoming(), merchantId)
+          && incoming().merchantId == existing().merchantId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['paid', 'remaining', 'isDebt', 'transferNote', 'manualNote', 'clientUpdatedAt', 'updatedAt']);
+        allow delete: if isAllowedWorkshop(merchantId) && isValidId(saleId);
+      }
+
+      match /debts/{debtId} {
+        allow get: if isAllowedWorkshop(merchantId) && isValidId(debtId);
+        allow list: if isValidMerchantId(merchantId) && resource.data.merchantId == merchantId;
+        allow create: if isAllowedWorkshop(merchantId) && isValidId(debtId) && isValidDebtEntry(incoming(), merchantId);
+        allow update: if false;
+        allow delete: if isAllowedWorkshop(merchantId) && isValidId(debtId);
+      }
+
+      match /purchases/{purchaseId} {
+        allow get: if isAllowedWorkshop(merchantId) && isValidId(purchaseId);
+        allow list: if isValidMerchantId(merchantId) && resource.data.merchantId == merchantId;
+        allow create: if isAllowedWorkshop(merchantId) && isValidId(purchaseId) && isValidPurchase(incoming(), merchantId);
+        allow update: if false;
+        allow delete: if isAllowedWorkshop(merchantId) && isValidId(purchaseId);
+      }
+
+      match /repair_categories/{categoryId} {
+        allow get: if isAllowedWorkshop(merchantId) && isValidId(categoryId);
+        allow list: if isValidMerchantId(merchantId) && resource.data.merchantId == merchantId;
+        allow create: if isAllowedWorkshop(merchantId) && isValidId(categoryId) && isValidRepairCategory(incoming(), merchantId);
+        allow update: if isAllowedWorkshop(merchantId) && isValidId(categoryId)
+          && isValidRepairCategory(incoming(), merchantId)
+          && incoming().merchantId == existing().merchantId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'clientUpdatedAt', 'updatedAt']);
+        allow delete: if isAllowedWorkshop(merchantId) && isValidId(categoryId);
+      }
+
+      match /repairs/{repairId} {
+        allow get: if isAllowedWorkshop(merchantId) && isValidId(repairId);
+        allow list: if isValidMerchantId(merchantId) && resource.data.merchantId == merchantId;
+        allow create: if isAllowedWorkshop(merchantId) && isValidId(repairId) && isValidRepairOrder(incoming(), merchantId);
+        allow update: if isAllowedWorkshop(merchantId) && isValidId(repairId)
+          && isValidRepairOrder(incoming(), merchantId)
+          && incoming().merchantId == existing().merchantId
+          && incoming().trackingNumber == existing().trackingNumber
+          && incoming().customerId == existing().customerId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerName',
+            'customerPhone',
+            'deviceCategory',
+            'model',
+            'power',
+            'faultDescription',
+            'hasWarranty',
+            'warrantyDuration',
+            'partsUsedJson',
+            'partsTotal',
+            'repairFee',
+            'totalCost',
+            'status',
+            'repairedAt',
+            'deliveredAt',
+            'notes',
+            'clientUpdatedAt',
+            'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /receipt_vouchers/{voucherId} {
+        allow get: if isAllowedWorkshop(merchantId) && isValidId(voucherId);
+        allow list: if isValidMerchantId(merchantId) && resource.data.merchantId == merchantId;
+        allow create: if isAllowedWorkshop(merchantId) && isValidId(voucherId)
+          && isValidReceiptVoucher(incoming(), merchantId)
+          && (
+            incoming().isReversal == true ||
+            (
+              (!('reversedByVoucherId' in incoming()) || incoming().reversedByVoucherId == null) &&
+              (!('reversedByVoucherNumber' in incoming()) || incoming().reversedByVoucherNumber == null)
+            )
+          );
+        allow update: if isAllowedWorkshop(merchantId) && isValidId(voucherId)
+          && isValidReceiptVoucher(incoming(), merchantId)
+          && incoming().merchantId == existing().merchantId
+          && incoming().voucherNumber == existing().voucherNumber
+          && incoming().customerId == existing().customerId
+          && incoming().amount == existing().amount
+          && existing().isReversal == false
+          && (!('reversedByVoucherId' in existing()) || existing().reversedByVoucherId == null)
+          && incoming().reversedByVoucherId is string && incoming().reversedByVoucherId.size() >= 1
+          && incoming().reversedByVoucherNumber is number && incoming().reversedByVoucherNumber >= 1
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'reversedByVoucherId',
+            'reversedByVoucherNumber',
+            'clientUpdatedAt',
+            'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /closed_days/{dayId} {
+        allow get: if isAllowedWorkshop(merchantId) && isValidId(dayId);
+        allow list: if isValidMerchantId(merchantId) && resource.data.merchantId == merchantId;
+        allow create: if isAllowedWorkshop(merchantId) && isValidId(dayId) && isValidClosedDay(incoming(), merchantId);
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

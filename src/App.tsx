@@ -561,6 +561,88 @@ export default function App() {
     };
   }, [session?.merchantId, session?.status, isMerchantUnlocked, currentDeviceId, currentFingerprint]);
 
+  const openDayContext = getOpenDayContext(
+    state.sales,
+    state.purchases,
+    state.payments,
+    state.closedDays,
+    state.receiptVouchers
+  );
+
+  const unclosedDayGateKey = `${activeMerchantId ?? 'pending'}:${openDayContext.openDayDate.slice(0, 10)}`;
+  const showUnclosedDayGate =
+    !isPinLocked &&
+    openDayContext.isPreviousDayUnclosed &&
+    confirmedUnclosedKey !== unclosedDayGateKey;
+
+  // Handle mobile back button (popstate) to close modals or return to main tab instead of exiting app
+  useEffect(() => {
+    if (typeof window === 'undefined' || adminToken || !isMerchantUnlocked) return;
+    window.history.pushState({ page: 'warsha' }, '');
+
+    const handlePopState = () => {
+      if (showPinSetup) {
+        setShowPinSetup(false);
+        window.history.pushState({ page: 'warsha' }, '');
+        return;
+      }
+      if (showWelcomeInstall) {
+        setShowWelcomeInstall(false);
+        window.history.pushState({ page: 'warsha' }, '');
+        return;
+      }
+      if (showUserGuide) {
+        setShowUserGuide(false);
+        window.history.pushState({ page: 'warsha' }, '');
+        return;
+      }
+      if (showShopModal) {
+        setShowShopModal(false);
+        window.history.pushState({ page: 'warsha' }, '');
+        return;
+      }
+      if (showUpgradeScreen) {
+        setShowUpgradeScreen(false);
+        window.history.pushState({ page: 'warsha' }, '');
+        return;
+      }
+      if (showAdminModal) {
+        setShowAdminModal(false);
+        window.history.pushState({ page: 'warsha' }, '');
+        return;
+      }
+      if (showUnclosedDayGate) {
+        setConfirmedUnclosedKey(unclosedDayGateKey);
+        window.history.pushState({ page: 'warsha' }, '');
+        return;
+      }
+      if (activeScreen !== 'home') {
+        setActiveScreen('home');
+        window.history.pushState({ page: 'warsha' }, '');
+        return;
+      }
+
+      window.history.pushState({ page: 'warsha' }, '');
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [
+    adminToken,
+    isMerchantUnlocked,
+    showPinSetup,
+    showWelcomeInstall,
+    showUserGuide,
+    showShopModal,
+    showUpgradeScreen,
+    showAdminModal,
+    showUnclosedDayGate,
+    unclosedDayGateKey,
+    activeScreen,
+  ]);
+
   const handleMerchantAuthenticated = (nextMerchant: MerchantSession) => {
     const normalized: MerchantSession = {
       ...nextMerchant,
@@ -1620,86 +1702,6 @@ export default function App() {
     syncAfterLocalUpdate('profile', 'profile', 'upsert', nextProfile as unknown as Record<string, unknown>);
     setShowShopModal(false);
   };
-
-  const openDayContext = getOpenDayContext(
-    state.sales,
-    state.purchases,
-    state.payments,
-    state.closedDays,
-    state.receiptVouchers
-  );
-
-  const unclosedDayGateKey = `${merchantId}:${openDayContext.openDayDate.slice(0, 10)}`;
-  const showUnclosedDayGate =
-    !isPinLocked &&
-    openDayContext.isPreviousDayUnclosed &&
-    confirmedUnclosedKey !== unclosedDayGateKey;
-
-  // Handle mobile back button (popstate) to close modals or return to main tab instead of exiting app
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    window.history.pushState({ page: 'warsha' }, '');
-
-    const handlePopState = () => {
-      if (showPinSetup) {
-        setShowPinSetup(false);
-        window.history.pushState({ page: 'warsha' }, '');
-        return;
-      }
-      if (showWelcomeInstall) {
-        setShowWelcomeInstall(false);
-        window.history.pushState({ page: 'warsha' }, '');
-        return;
-      }
-      if (showUserGuide) {
-        setShowUserGuide(false);
-        window.history.pushState({ page: 'warsha' }, '');
-        return;
-      }
-      if (showShopModal) {
-        setShowShopModal(false);
-        window.history.pushState({ page: 'warsha' }, '');
-        return;
-      }
-      if (showUpgradeScreen) {
-        setShowUpgradeScreen(false);
-        window.history.pushState({ page: 'warsha' }, '');
-        return;
-      }
-      if (showAdminModal) {
-        setShowAdminModal(false);
-        window.history.pushState({ page: 'warsha' }, '');
-        return;
-      }
-      if (showUnclosedDayGate) {
-        setConfirmedUnclosedKey(unclosedDayGateKey);
-        window.history.pushState({ page: 'warsha' }, '');
-        return;
-      }
-      if (activeScreen !== 'home') {
-        setActiveScreen('home');
-        window.history.pushState({ page: 'warsha' }, '');
-        return;
-      }
-
-      window.history.pushState({ page: 'warsha' }, '');
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => {
-      window.removeEventListener('popstate', handlePopState);
-    };
-  }, [
-    showPinSetup,
-    showWelcomeInstall,
-    showUserGuide,
-    showShopModal,
-    showUpgradeScreen,
-    showAdminModal,
-    showUnclosedDayGate,
-    unclosedDayGateKey,
-    activeScreen,
-  ]);
 
   const handleCloseDay = () => {
     const closedRecord = buildClosedDayRecord(

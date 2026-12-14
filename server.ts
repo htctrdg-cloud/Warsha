@@ -85,6 +85,7 @@ export interface DeviceTrialLockRecord {
 
 interface StoreData {
   masterHash: StoredMasterHash | null;
+  adminPhoneHash: StoredMasterHash | null;
   replacedEnvHashDigest: string | null;
   fallbackSalt: string | null;
   tokenVersion: number;
@@ -95,6 +96,7 @@ interface StoreData {
 function readStore(): StoreData {
   const empty: StoreData = {
     masterHash: null,
+    adminPhoneHash: null,
     replacedEnvHashDigest: null,
     fallbackSalt: null,
     tokenVersion: 1,
@@ -108,6 +110,7 @@ function readStore(): StoreData {
     const parsed = JSON.parse(raw) as Partial<StoreData>;
     return {
       masterHash: parsed.masterHash ?? null,
+      adminPhoneHash: parsed.adminPhoneHash ?? null,
       replacedEnvHashDigest: parsed.replacedEnvHashDigest ?? null,
       fallbackSalt: parsed.fallbackSalt ?? null,
       tokenVersion: typeof parsed.tokenVersion === 'number' ? parsed.tokenVersion : 1,
@@ -152,12 +155,23 @@ function getEnvMasterHash(): string {
   );
 }
 
+function getEnvAdminPhone(): string {
+  const raw = cleanEnvSecret(process.env.ADMIN_PHONE);
+  if (!raw) return '';
+  const normalized = normalizePhoneNumber(raw);
+  return normalized.length >= 8 && normalized.length <= 15 ? normalized : '';
+}
+
 function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
 function hashMasterScrypt(code: string, salt: string): string {
   return crypto.scryptSync(code, salt, 64).toString('hex');
+}
+
+function hashAdminPhone(normalizedPhone: string, salt: string): string {
+  return sha256Hex(`warsha-admin-phone:${salt}:${normalizedPhone}`);
 }
 
 function deriveMerchantId(phoneNumber: string): string {
@@ -291,12 +305,47 @@ function isMasterEnvActive(store: StoreData): boolean {
   return store.replacedEnvHashDigest !== envDigest;
 }
 
-function isMasterConfigured(store: StoreData): boolean {
+function isMasterCodeConfigured(store: StoreData): boolean {
   return isMasterEnvActive(store) || store.masterHash !== null;
 }
 
+function isAdminPhoneConfigured(store: StoreData): boolean {
+  return Boolean(getEnvAdminPhone()) || store.adminPhoneHash !== null;
+}
+
+function isMasterConfigured(store: StoreData): boolean {
+  return isMasterCodeConfigured(store) && isAdminPhoneConfigured(store);
+}
+
+function canClaimAdminMaster(store: StoreData): boolean {
+  return !isMasterCodeConfigured(store) && store.adminPhoneHash === null;
+}
+
+function verifyAdminPhone(submittedPhone: string, store: StoreData): boolean {
+  const normalized = normalizePhoneNumber(submittedPhone);
+  if (!normalized || normalized.length < 8 || normalized.length > 15) {
+    return false;
+  }
+
+  const envPhone = getEnvAdminPhone();
+  if (envPhone) {
+    return safeDigestEqual(normalized, envPhone);
+  }
+
+  if (store.adminPhoneHash) {
+    return safeHexEqual(
+      hashAdminPhone(normalized, store.adminPhoneHash.salt),
+      store.adminPhoneHash.hash
+    );
+  }
+
+  return false;
+}
+
 function verifyMasterCode(submittedCode: string, store: StoreData): boolean {
-  if (!submittedCode) return false;
+  const trimmed = submittedCode.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
 
   if (isMasterEnvActive(store)) {
     const rawEnvHash = getEnvMasterHash();
@@ -304,31 +353,42 @@ function verifyMasterCode(submittedCode: string, store: StoreData): boolean {
     const strippedHash = rawEnvHash.replace(/^(sha256|scrypt):/i, '');
 
     if (strippedHash.length === 128 && /^[0-9a-f]+$/i.test(strippedHash)) {
-      if (safeHexEqual(hashMasterScrypt(submittedCode, envSalt), strippedHash)) return true;
-      if (envSalt && safeHexEqual(hashMasterScrypt(submittedCode, ''), strippedHash)) return true;
-      return false;
-    }
-
-    if (strippedHash.length === 64 && /^[0-9a-f]+$/i.test(strippedHash)) {
-      const candidates = [
-        sha256Hex(submittedCode),
-        sha256Hex(`${envSalt}:${submittedCode}`),
-        sha256Hex(`${submittedCode}:${envSalt}`),
-        sha256Hex(`${envSalt}${submittedCode}`),
-        sha256Hex(`${submittedCode}${envSalt}`),
-      ];
-      for (const c of candidates) {
-        if (safeHexEqual(c, strippedHash)) return true;
+      if (safeHexEqual(hashMasterScrypt(lower, envSalt), strippedHash)) return true;
+      if (envSalt && safeHexEqual(hashMasterScrypt(lower, ''), strippedHash)) return true;
+      if (trimmed !== lower) {
+        if (safeHexEqual(hashMasterScrypt(trimmed, envSalt), strippedHash)) return true;
+        if (envSalt && safeHexEqual(hashMasterScrypt(trimmed, ''), strippedHash)) return true;
       }
       return false;
     }
 
-    return safeDigestEqual(submittedCode, rawEnvHash);
+    if (strippedHash.length === 64 && /^[0-9a-f]+$/i.test(strippedHash)) {
+      const variants = trimmed !== lower ? [lower, trimmed] : [lower];
+      for (const variant of variants) {
+        const candidates = [
+          sha256Hex(variant),
+          sha256Hex(`${envSalt}:${variant}`),
+          sha256Hex(`${variant}:${envSalt}`),
+          sha256Hex(`${envSalt}${variant}`),
+          sha256Hex(`${variant}${envSalt}`),
+        ];
+        for (const c of candidates) {
+          if (safeHexEqual(c, strippedHash)) return true;
+        }
+      }
+      return false;
+    }
+
+    return safeDigestEqual(lower, rawEnvHash.trim().toLowerCase());
   }
 
   if (store.masterHash) {
-    const candidate = hashMasterScrypt(submittedCode, store.masterHash.salt);
-    return safeHexEqual(candidate, store.masterHash.hash);
+    if (safeHexEqual(hashMasterScrypt(lower, store.masterHash.salt), store.masterHash.hash)) {
+      return true;
+    }
+    if (trimmed !== lower) {
+      return safeHexEqual(hashMasterScrypt(trimmed, store.masterHash.salt), store.masterHash.hash);
+    }
   }
 
   return false;
@@ -480,14 +540,34 @@ async function startServer(): Promise<void> {
     const configured = isMasterConfigured(store);
     res.json({
       masterConfigured: configured,
-      canClaimMaster: !configured,
+      canClaimMaster: canClaimAdminMaster(store),
     });
   });
 
   app.post('/api/admin/claim-master', checkRateLimit, (req: Request, res: Response) => {
     const store = readStore();
-    if (isMasterConfigured(store)) {
-      res.status(403).json({ ok: false, error: 'كود الأدمن مفعّل مسبقاً' });
+    if (!canClaimAdminMaster(store)) {
+      res.status(403).json({ ok: false, error: 'بيانات الأدمن مفعّلة مسبقاً' });
+      return;
+    }
+
+    const rawPhone =
+      typeof req.body?.phoneNumber === 'string' ? req.body.phoneNumber.trim().slice(0, 30) : '';
+    const normalizedPhone = normalizePhoneNumber(rawPhone);
+    if (!normalizedPhone || normalizedPhone.length < 8 || normalizedPhone.length > 15) {
+      res.status(400).json({
+        ok: false,
+        error: 'أدخل رقم تلفون أدمن صحيح (8 أرقام على الأقل)',
+      });
+      return;
+    }
+
+    const envPhone = getEnvAdminPhone();
+    if (envPhone && !safeDigestEqual(normalizedPhone, envPhone)) {
+      res.status(403).json({
+        ok: false,
+        error: 'رقم التلفون غير مطابق لرقم الأدمن المصرّح به',
+      });
       return;
     }
 
@@ -495,18 +575,27 @@ async function startServer(): Promise<void> {
     if (rawCode.length < 8 || rawCode.length > 128) {
       res.status(400).json({
         ok: false,
-        error: 'كود الأدمن يجب أن يكون 8 أحرف أو أرقام على الأقل',
+        error: 'كلمة مرور الأدمن يجب أن تكون 8 أحرف أو أرقام على الأقل',
       });
       return;
     }
 
+    const nowIso = new Date().toISOString();
     const salt = getActivationSalt(store);
-    const hash = hashMasterScrypt(rawCode, salt);
+    const normalizedCode = rawCode.toLowerCase();
+    const hash = hashMasterScrypt(normalizedCode, salt);
     store.masterHash = {
       hash,
       salt,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
+    if (!envPhone) {
+      store.adminPhoneHash = {
+        hash: hashAdminPhone(normalizedPhone, salt),
+        salt,
+        updatedAt: nowIso,
+      };
+    }
     store.tokenVersion += 1;
     writeStore(store);
 
@@ -515,15 +604,35 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/admin/login', checkRateLimit, (req: Request, res: Response) => {
+    const rawPhone =
+      typeof req.body?.phoneNumber === 'string' ? req.body.phoneNumber.trim().slice(0, 30) : '';
     const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const normalizedPhone = normalizePhoneNumber(rawPhone);
+
+    if (!normalizedPhone || normalizedPhone.length < 8 || normalizedPhone.length > 15) {
+      res.status(400).json({ ok: false, error: 'أدخل رقم تلفون الأدمن' });
+      return;
+    }
     if (!rawCode || rawCode.length > 128) {
-      res.status(400).json({ ok: false, error: 'أدخل كود الأدمن' });
+      res.status(400).json({ ok: false, error: 'أدخل كلمة مرور الأدمن' });
       return;
     }
 
     const store = readStore();
-    if (!verifyMasterCode(rawCode, store)) {
-      res.status(401).json({ ok: false, error: 'كود الأدمن غير صحيح' });
+    if (!isMasterConfigured(store)) {
+      res.status(401).json({
+        ok: false,
+        error: canClaimAdminMaster(store)
+          ? 'يرجى إعداد بيانات الأدمن لأول مرة'
+          : 'بيانات الأدمن غير مكتملة في إعدادات الخادم',
+      });
+      return;
+    }
+
+    const phoneOk = verifyAdminPhone(normalizedPhone, store);
+    const codeOk = verifyMasterCode(rawCode, store);
+    if (!phoneOk || !codeOk) {
+      res.status(401).json({ ok: false, error: 'رقم التلفون أو كلمة مرور الأدمن غير صحيحة' });
       return;
     }
 
@@ -1088,7 +1197,7 @@ async function startServer(): Promise<void> {
     }
 
     const salt = getActivationSalt(store);
-    const newHash = hashMasterScrypt(newCode, salt);
+    const newHash = hashMasterScrypt(newCode.toLowerCase(), salt);
     store.masterHash = {
       hash: newHash,
       salt,
@@ -1116,7 +1225,7 @@ async function startServer(): Promise<void> {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Dukkani server running on http://0.0.0.0:${PORT}`);
+    console.log(`Warsha repair server running on http://0.0.0.0:${PORT}`);
   });
 }
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, KeyRound, AlertTriangle, X, Eye, EyeOff } from 'lucide-react';
+import { ShieldCheck, KeyRound, AlertTriangle, X, Eye, EyeOff, Phone } from 'lucide-react';
 import { apiFetchJson } from '../lib/api';
+import { normalizePhoneNumber } from '../lib/merchantId';
 
 interface AdminLoginModalProps {
   onClose: () => void;
@@ -11,6 +12,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   onClose,
   onAdminAuthenticated,
 }) => {
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [code, setCode] = useState('');
   const [showCode, setShowCode] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -22,10 +24,14 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
   useEffect(() => {
     let mounted = true;
-    apiFetchJson<{ canClaimMaster?: boolean }>('/api/admin/status')
+    apiFetchJson<{ masterConfigured?: boolean; canClaimMaster?: boolean }>('/api/admin/status')
       .then(({ data }) => {
         if (mounted) {
-          setCanClaimMaster(Boolean(data.canClaimMaster));
+          const canClaim = Boolean(data.canClaimMaster);
+          setCanClaimMaster(canClaim);
+          if (canClaim && !data.masterConfigured) {
+            setClaimMode(true);
+          }
         }
       })
       .catch(() => {
@@ -38,19 +44,25 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedPhone = normalizePhoneNumber(phoneNumber);
     const trimmed = code.trim();
+
+    if (!normalizedPhone || normalizedPhone.length < 8 || normalizedPhone.length > 15) {
+      setError('أدخل رقم تلفون الأدمن الصحيح');
+      return;
+    }
     if (!trimmed) {
-      setError('أدخل كود الأدمن');
+      setError('أدخل كلمة مرور الأدمن');
       return;
     }
 
     if (claimMode) {
       if (trimmed.length < 8) {
-        setError('كود الأدمن يجب أن يكون 8 أحرف أو أرقام على الأقل');
+        setError('كلمة مرور الأدمن يجب أن تكون 8 أحرف أو أرقام على الأقل');
         return;
       }
-      if (trimmed !== claimConfirm.trim()) {
-        setError('الكودان غير متطابقين');
+      if (trimmed.toLowerCase() !== claimConfirm.trim().toLowerCase()) {
+        setError('كلمتا المرور غير متطابقتين');
         return;
       }
     }
@@ -66,14 +78,18 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
       }>(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: trimmed }),
+        body: JSON.stringify({
+          phoneNumber: normalizedPhone,
+          code: trimmed,
+        }),
       });
 
       if (!ok || !data.ok || !data.token) {
-        setError(data.error || 'كود الأدمن غير صحيح');
+        setError(data.error || 'رقم التلفون أو كلمة مرور الأدمن غير صحيحة');
         return;
       }
 
+      setPhoneNumber('');
       setCode('');
       setClaimConfirm('');
       onAdminAuthenticated(data.token);
@@ -101,7 +117,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           <div className="flex items-center gap-2 text-[#1A7F4B]">
             <ShieldCheck className="w-6 h-6 shrink-0" />
             <h2 className="text-lg font-extrabold text-slate-900">
-              {claimMode ? 'تعيين كود الأدمن' : 'دخول لوحة الأدمن'}
+              {claimMode ? 'إعداد بيانات الأدمن لأول مرة' : 'دخول لوحة الأدمن'}
             </h2>
           </div>
           <button
@@ -122,33 +138,54 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         )}
 
         <div className="space-y-1.5">
-          <label className="block text-sm font-bold text-slate-700">كود الأدمن</label>
+          <label className="block text-sm font-bold text-slate-700">رقم تلفون الأدمن</label>
+          <div className="relative">
+            <Phone className="w-5 h-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              autoFocus
+              required
+              dir="ltr"
+              value={phoneNumber}
+              onChange={(e) => setPhoneNumber(e.target.value)}
+              placeholder="أدخل رقم التلفون"
+              className="w-full min-h-[52px] pr-11 pl-4 rounded-[14px] border border-slate-200 bg-slate-50 text-base font-extrabold text-slate-900 text-right focus:outline-none focus:border-[#1A7F4B]"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="block text-sm font-bold text-slate-700">كلمة مرور الأدمن</label>
           <div className="relative">
             <KeyRound className="w-5 h-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type={showCode ? 'text' : 'password'}
-              autoComplete="off"
-              autoFocus
+              autoComplete={claimMode ? 'new-password' : 'current-password'}
               required
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="أدخل كود الأدمن"
+              placeholder="أدخل كلمة المرور"
               className="w-full min-h-[52px] pr-11 pl-12 rounded-[14px] border border-slate-200 bg-slate-50 text-base font-extrabold text-slate-900 focus:outline-none focus:border-[#1A7F4B]"
             />
             <button
               type="button"
               onClick={() => setShowCode((v) => !v)}
-              aria-label={showCode ? 'إخفاء الكود' : 'إظهار الكود'}
+              aria-label={showCode ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
               className="absolute left-2 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-500"
             >
               {showCode ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
           </div>
+          <p className="text-[11px] font-bold text-slate-500">
+            تقبل الأحرف الكبيرة أو الصغيرة (كابيتال أو سمول)
+          </p>
         </div>
 
         {claimMode && (
           <div className="space-y-1.5">
-            <label className="block text-sm font-bold text-slate-700">تأكيد كود الأدمن</label>
+            <label className="block text-sm font-bold text-slate-700">تأكيد كلمة مرور الأدمن</label>
             <input
               type={showCode ? 'text' : 'password'}
               autoComplete="new-password"
@@ -156,6 +193,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
               minLength={8}
               value={claimConfirm}
               onChange={(e) => setClaimConfirm(e.target.value)}
+              placeholder="أعد إدخال كلمة المرور"
               className="w-full min-h-[52px] px-4 rounded-[14px] border border-slate-200 bg-slate-50 text-base font-extrabold text-slate-900 focus:outline-none focus:border-[#1A7F4B]"
             />
           </div>
@@ -166,7 +204,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           disabled={loading}
           className="w-full min-h-[54px] rounded-[16px] bg-slate-900 text-white font-extrabold text-base active:scale-[0.98] transition-transform disabled:opacity-60"
         >
-          {loading ? 'جاري التحقق...' : claimMode ? 'حفظ والدخول' : 'دخول للوحة الأدمن'}
+          {loading ? 'جاري التحقق...' : claimMode ? 'حفظ والدخول' : 'دخول لتفعيل الاشتراكات'}
         </button>
 
         {canClaimMaster && (
@@ -178,7 +216,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
             }}
             className="w-full min-h-[40px] text-xs font-extrabold text-[#1A7F4B] hover:underline"
           >
-            {claimMode ? 'رجوع لتسجيل الدخول' : 'إعداد كود الأدمن لأول مرة'}
+            {claimMode ? 'رجوع لتسجيل الدخول' : 'إعداد بيانات الأدمن لأول مرة'}
           </button>
         )}
       </form>

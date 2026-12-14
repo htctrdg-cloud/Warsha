@@ -90,7 +90,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return;
       }
       if (!ok || !data.ok) {
-        if (!silent) setError(data.error || 'تعذر تحميل قائمة التجار');
+        if (!silent) setError(data.error || 'تعذر تحميل قائمة الورش');
         return;
       }
       setMerchants(data.merchants ?? []);
@@ -323,11 +323,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setMasterChangeErr(null);
 
     if (newMasterCode.trim().length < 8) {
-      setMasterChangeErr('كود الأدمن الجديد يجب أن يكون 8 أحرف أو أرقام على الأقل');
+      setMasterChangeErr('كلمة مرور الأدمن الجديدة يجب أن تكون 8 أحرف أو أرقام على الأقل');
       return;
     }
-    if (newMasterCode.trim() !== confirmMasterCode.trim()) {
-      setMasterChangeErr('الكود الجديد وتأكيده غير متطابقين');
+    if (newMasterCode.trim().toLowerCase() !== confirmMasterCode.trim().toLowerCase()) {
+      setMasterChangeErr('كلمة المرور الجديدة وتأكيدها غير متطابقتين');
       return;
     }
 
@@ -627,10 +627,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           ))}
         </div>
 
-        {/* Merchants List */}
+        {/* Workshops List */}
         <div className="space-y-3">
           <h2 className="text-base font-extrabold text-slate-900">
-            قائمة التجار المسجلين ({filteredMerchants.length})
+            قائمة الورش المسجلة ({filteredMerchants.length})
           </h2>
 
           {loading ? (
@@ -639,7 +639,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           ) : filteredMerchants.length === 0 ? (
             <div className="bg-white rounded-[16px] p-6 text-sm font-bold text-slate-500 text-center">
-              لا يوجد تجار في هذا القسم حالياً
+              لا توجد ورش في هذا القسم حالياً
             </div>
           ) : (
             <div className="space-y-3">

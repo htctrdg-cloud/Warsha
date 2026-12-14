@@ -34,8 +34,13 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           }
         }
       })
-      .catch(() => {
-        // ignore
+      .catch((err) => {
+        if (!mounted) return;
+        if (err instanceof Error && err.message === 'SERVER_HTML_FALLBACK') {
+          setError(
+            'الخادم الخلفي غير مربوط بهذا الرابط بعد. افتح التطبيق من رابط الخادم الرئيسي أو اربط رابط الخادم في إعدادات النشر (VITE_API_BASE_URL).'
+          );
+        }
       });
     return () => {
       mounted = false;
@@ -95,9 +100,11 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
       onAdminAuthenticated(data.token);
     } catch (err) {
       if (err instanceof Error && err.message === 'SERVER_HTML_FALLBACK') {
-        setError('لوحة الأدمن متاحة عبر رابط الخادم الرئيسي للمنصة فقط');
+        setError(
+          'الخادم الخلفي غير مربوط بهذا الرابط بعد. افتح التطبيق من رابط الخادم الرئيسي أو اربط رابط الخادم في إعدادات النشر (VITE_API_BASE_URL).'
+        );
       } else {
-        setError('تعذر الاتصال بالخادم');
+        setError('تعذر الاتصال بالخادم الخلفي');
       }
     } finally {
       setLoading(false);

@@ -12,11 +12,17 @@ const IS_TSX = process.argv.some((arg) => arg.includes('tsx'));
 const IS_PROD =
   process.env.NODE_ENV === 'production' || (!IS_TSX && fs.existsSync(DIST_INDEX));
 
+const EXTRA_CORS_ORIGINS = (process.env.CORS_ORIGINS ?? '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 const ALLOWED_ORIGINS = new Set(
   [
     'https://warsha-abu.web.app',
     'https://warsha-abu.firebaseapp.com',
     process.env.APP_URL?.trim().replace(/\/+$/, ''),
+    ...EXTRA_CORS_ORIGINS,
   ].filter((origin): origin is string => Boolean(origin))
 );
 
@@ -150,8 +156,8 @@ function getActivationSalt(store: StoreData): string {
 
 function getEnvMasterHash(): string {
   return (
-    cleanEnvSecret(process.env.MASTER_ADMIN_CODE_HASH) ||
-    cleanEnvSecret(process.env.MASTER_ADMIN_CODE)
+    cleanEnvSecret(process.env.MASTER_ADMIN_CODE) ||
+    cleanEnvSecret(process.env.MASTER_ADMIN_CODE_HASH)
   );
 }
 
@@ -522,6 +528,7 @@ async function startServer(): Promise<void> {
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+      res.setHeader('Access-Control-Max-Age', '86400');
     }
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -1210,10 +1217,14 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, newToken });
   });
 
-  if (IS_PROD) {
+  if (IS_PROD && fs.existsSync(DIST_INDEX)) {
     app.use(express.static(DIST_DIR));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(DIST_INDEX);
+    });
+  } else if (IS_PROD) {
+    app.get('/', (_req: Request, res: Response) => {
+      res.json({ ok: true, service: 'warsha-repair-backend', projectId: 'warsha-abu' });
     });
   } else {
     const { createServer: createViteServer } = await import('vite');

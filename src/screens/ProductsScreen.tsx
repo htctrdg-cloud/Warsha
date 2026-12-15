@@ -8,8 +8,19 @@ import {
   TrendingUp,
   TrendingDown,
 } from 'lucide-react';
-import { Product, formatRiyal, getCurrencyUnit } from '../types';
+import {
+  CurrencyCode,
+  Product,
+  convertFromYer,
+  convertToYer,
+  formatRiyal,
+  getCurrencyUnit,
+  getDefaultRateForCurrency,
+  getSavedExchangeRates,
+} from '../types';
+import { CurrencyRatePicker } from '../components/CurrencyRatePicker';
 import { makeSafeId } from '../services/shopStore';
+import { toAsciiDigits } from '../lib/smartPurchaseParser';
 
 interface ProductsScreenProps {
   isAccountantMode?: boolean;
@@ -38,6 +49,8 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
   const [costStr, setCostStr] = useState('');
   const [sellStr, setSellStr] = useState('');
   const [stockStr, setStockStr] = useState('');
+  const [priceCurrency, setPriceCurrency] = useState<CurrencyCode>('YER');
+  const [exchangeRateStr, setExchangeRateStr] = useState<string>('535');
 
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<Product | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -119,6 +132,8 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
     setCostStr('');
     setSellStr('');
     setStockStr('');
+    setPriceCurrency('YER');
+    setExchangeRateStr(String(getSavedExchangeRates().USD));
   };
 
   const openEditModal = (product: Product) => {
@@ -127,22 +142,63 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
     setName(product.name);
     setUnit(product.unit);
     setNote(product.note);
+    setPriceCurrency('YER');
+    setExchangeRateStr(String(getSavedExchangeRates().USD));
     setCostStr(product.costPrice !== null ? String(product.costPrice) : '');
     setSellStr(product.sellingPrice !== null ? String(product.sellingPrice) : '');
     setStockStr(product.stock !== null ? String(product.stock) : '');
   };
 
-  const parsedCost = costStr.trim() === '' ? null : Number(costStr);
-  const parsedSell = sellStr.trim() === '' ? null : Number(sellStr);
-  const parsedStock = stockStr.trim() === '' ? null : Number(stockStr);
+  const handlePriceCurrencyChange = (nextCurrency: CurrencyCode) => {
+    const prevRate =
+      priceCurrency === 'YER'
+        ? 1
+        : Math.max(0.01, Number(toAsciiDigits(exchangeRateStr)) || getDefaultRateForCurrency(priceCurrency));
+    const nextRate = getDefaultRateForCurrency(nextCurrency);
+    const currentCostYer =
+      costStr.trim() === '' ? null : convertToYer(Number(toAsciiDigits(costStr)) || 0, priceCurrency, prevRate);
+    const currentSellYer =
+      sellStr.trim() === '' ? null : convertToYer(Number(toAsciiDigits(sellStr)) || 0, priceCurrency, prevRate);
+
+    setPriceCurrency(nextCurrency);
+    if (nextCurrency !== 'YER') {
+      setExchangeRateStr(String(nextRate));
+    }
+    if (currentCostYer !== null && Number.isFinite(currentCostYer)) {
+      const convertedCost = nextCurrency === 'YER' ? Math.round(currentCostYer) : convertFromYer(currentCostYer, nextCurrency, nextRate);
+      setCostStr(String(convertedCost));
+    }
+    if (currentSellYer !== null && Number.isFinite(currentSellYer)) {
+      const convertedSell = nextCurrency === 'YER' ? Math.round(currentSellYer) : convertFromYer(currentSellYer, nextCurrency, nextRate);
+      setSellStr(String(convertedSell));
+    }
+  };
+
+  const activeRateNum =
+    priceCurrency === 'YER'
+      ? 1
+      : Math.max(0.01, Number(toAsciiDigits(exchangeRateStr)) || getDefaultRateForCurrency(priceCurrency));
+
+  const parsedCostRaw = costStr.trim() === '' ? null : Number(toAsciiDigits(costStr));
+  const parsedSellRaw = sellStr.trim() === '' ? null : Number(toAsciiDigits(sellStr));
+  const parsedStock = stockStr.trim() === '' ? null : Number(toAsciiDigits(stockStr));
+
+  const parsedCostYer =
+    parsedCostRaw !== null && Number.isFinite(parsedCostRaw) && parsedCostRaw >= 0
+      ? convertToYer(parsedCostRaw, priceCurrency, activeRateNum)
+      : null;
+  const parsedSellYer =
+    parsedSellRaw !== null && Number.isFinite(parsedSellRaw) && parsedSellRaw >= 0
+      ? convertToYer(parsedSellRaw, priceCurrency, activeRateNum)
+      : null;
 
   const liveProfit =
-    parsedCost !== null && parsedSell !== null && Number.isFinite(parsedCost) && Number.isFinite(parsedSell)
-      ? parsedSell - parsedCost
+    parsedCostYer !== null && parsedSellYer !== null
+      ? parsedSellYer - parsedCostYer
       : null;
   const liveMarginPct =
-    liveProfit !== null && parsedCost !== null && parsedCost > 0
-      ? (liveProfit / parsedCost) * 100
+    liveProfit !== null && parsedCostYer !== null && parsedCostYer > 0
+      ? (liveProfit / parsedCostYer) * 100
       : null;
   const isSellingAtLoss = liveProfit !== null && liveProfit < 0;
 
@@ -157,10 +213,13 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
       note: note.trim(),
       costPrice: isAccountantMode
         ? editingProduct.costPrice
-        : parsedCost !== null && Number.isFinite(parsedCost) && parsedCost >= 0
-          ? parsedCost
+        : parsedCostYer !== null && Number.isFinite(parsedCostYer) && parsedCostYer >= 0
+          ? Math.round(parsedCostYer)
           : null,
-      sellingPrice: parsedSell !== null && Number.isFinite(parsedSell) && parsedSell >= 0 ? parsedSell : null,
+      sellingPrice:
+        parsedSellYer !== null && Number.isFinite(parsedSellYer) && parsedSellYer >= 0
+          ? Math.round(parsedSellYer)
+          : null,
       stock: parsedStock !== null && Number.isFinite(parsedStock) && parsedStock >= 0 ? parsedStock : null,
       inventoryCategory: 'spare_part',
       updatedAt: new Date().toISOString(),
@@ -423,33 +482,60 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
               </div>
             </div>
 
-            <div className={`grid ${isAccountantMode ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
-              {!isAccountantMode && (
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-bold text-slate-700">سعر التكلفة ({currencyUnit})</label>
+            <div className="bg-slate-50 border border-slate-200 rounded-[14px] p-3 space-y-3">
+              <CurrencyRatePicker
+                currency={priceCurrency}
+                onCurrencyChange={handlePriceCurrencyChange}
+                exchangeRateStr={exchangeRateStr}
+                onExchangeRateChange={setExchangeRateStr}
+                label="عملة سعر القطعة"
+                compact
+              />
+
+              <div className={`grid ${isAccountantMode ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
+                {!isAccountantMode && (
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      سعر التكلفة ({getCurrencyUnit(priceCurrency)})
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="any"
+                      value={costStr}
+                      onChange={(e) => setCostStr(e.target.value)}
+                      placeholder="فارغ"
+                      className="w-full min-h-[48px] px-3.5 rounded-[12px] border border-slate-200 bg-white text-base font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
+                    />
+                    {priceCurrency !== 'YER' && parsedCostYer !== null && (
+                      <p className="text-[11px] font-bold text-slate-600 tabular-nums">
+                        = {formatRiyal(parsedCostYer, 'YER')} {currencyUnit}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    سعر البيع ({getCurrencyUnit(priceCurrency)})
+                  </label>
                   <input
                     type="number"
                     inputMode="decimal"
                     min={0}
-                    value={costStr}
-                    onChange={(e) => setCostStr(e.target.value)}
+                    step="any"
+                    value={sellStr}
+                    onChange={(e) => setSellStr(e.target.value)}
                     placeholder="فارغ"
-                    className="w-full min-h-[52px] px-4 rounded-[14px] border border-slate-200 bg-slate-50 text-lg font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
+                    className="w-full min-h-[48px] px-3.5 rounded-[12px] border border-slate-200 bg-white text-base font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
                   />
+                  {priceCurrency !== 'YER' && parsedSellYer !== null && (
+                    <p className="text-[11px] font-bold text-[#1A7F4B] tabular-nums">
+                      = {formatRiyal(parsedSellYer, 'YER')} {currencyUnit}
+                    </p>
+                  )}
                 </div>
-              )}
-
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700">سعر البيع ({currencyUnit})</label>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  value={sellStr}
-                  onChange={(e) => setSellStr(e.target.value)}
-                  placeholder="فارغ"
-                  className="w-full min-h-[52px] px-4 rounded-[14px] border border-slate-200 bg-slate-50 text-lg font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
-                />
               </div>
             </div>
 

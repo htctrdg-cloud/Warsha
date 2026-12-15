@@ -1,6 +1,25 @@
-import { CurrencyCode, getActiveCurrency, getCurrencyUnit } from './lib/currency';
-export type { CurrencyCode } from './lib/currency';
-export { CURRENCIES, getActiveCurrency, getCurrencyMeta, getCurrencyUnit, isValidCurrencyCode, setActiveCurrency } from './lib/currency';
+import {
+  CurrencyCode,
+  formatCurrencyValue,
+  getActiveCurrency,
+  getCurrencyUnit,
+} from './lib/currency';
+export type { CurrencyCode, ExchangeRates } from './lib/currency';
+export {
+  CURRENCIES,
+  DEFAULT_EXCHANGE_RATES,
+  convertFromYer,
+  convertToYer,
+  formatCurrencyValue,
+  getActiveCurrency,
+  getCurrencyMeta,
+  getCurrencyUnit,
+  getDefaultRateForCurrency,
+  getSavedExchangeRates,
+  isValidCurrencyCode,
+  saveExchangeRates,
+  setActiveCurrency,
+} from './lib/currency';
 
 export type AppScreen = 'home' | 'customers' | 'new_sale' | 'products' | 'debts' | 'history';
 export type ActiveView = AppScreen | 'repairs';
@@ -28,6 +47,9 @@ export interface RepairPartUsage {
   appliedSellPrice: number;
   totalSelling: number;
   totalCost: number;
+  originalCurrency?: CurrencyCode;
+  originalUnitPrice?: number;
+  exchangeRate?: number;
   addedAt: string;
 }
 
@@ -47,6 +69,9 @@ export interface RepairOrder {
   partsUsed: RepairPartUsage[];
   partsTotal: number;
   repairFee: number;
+  feeCurrency?: CurrencyCode;
+  feeOriginalAmount?: number;
+  feeExchangeRate?: number;
   totalCost: number;
   status: RepairStatus;
   repairedAt: string | null;
@@ -67,6 +92,10 @@ export interface ReceiptVoucher {
   paymentDate: string;
   reasonLabel: string;
   note: string;
+  invoiceCurrency?: CurrencyCode;
+  paidCurrency?: CurrencyCode;
+  originalAmount?: number;
+  exchangeRate?: number;
   isReversal: boolean;
   reversesVoucherId: string | null;
   reversesVoucherNumber: number | null;
@@ -289,19 +318,7 @@ export interface ShopProfile {
 }
 
 export function formatRiyal(amount: number, currency?: CurrencyCode): string {
-  if (!Number.isFinite(amount)) return '0';
-  const code = currency ?? getActiveCurrency();
-  if (code === 'YER') {
-    return Math.round(amount).toLocaleString('en-US');
-  }
-  const hasDecimals = Math.abs(amount - Math.round(amount)) >= 0.005;
-  if (!hasDecimals) {
-    return Math.round(amount).toLocaleString('en-US');
-  }
-  return amount.toLocaleString('en-US', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  });
+  return formatCurrencyValue(amount, currency ?? getActiveCurrency());
 }
 
 export function formatArabicDate(isoDate: string): string {
@@ -390,15 +407,35 @@ export function buildReceiptVoucherShareText(params: {
   reasonLabel: string;
   paymentDate: string;
   remainingDebt: number;
+  invoiceCurrency?: CurrencyCode;
+  paidCurrency?: CurrencyCode;
+  originalAmount?: number;
+  exchangeRate?: number;
 }): string {
   const shop = params.shopName.trim() || 'ورشة الإصلاح';
   const dateLabel = formatArabicFullDate(params.paymentDate);
   const reason = params.reasonLabel.trim() || 'حساب الورشة';
-  const unit = getCurrencyUnit();
+  const unit = getCurrencyUnit('YER');
+  const foreignCurrency =
+    params.invoiceCurrency && params.invoiceCurrency !== 'YER'
+      ? params.invoiceCurrency
+      : params.paidCurrency && params.paidCurrency !== 'YER'
+        ? params.paidCurrency
+        : undefined;
+  const conversionNote =
+    foreignCurrency &&
+    typeof params.originalAmount === 'number' &&
+    params.originalAmount > 0 &&
+    typeof params.exchangeRate === 'number' &&
+    params.exchangeRate > 0
+      ? ` (ما يعادل ${formatRiyal(Math.abs(params.originalAmount), foreignCurrency)} ${getCurrencyUnit(
+          foreignCurrency
+        )} بسعر صرف ${formatRiyal(params.exchangeRate, 'YER')})`
+      : '';
   return [
     `ورشة ${shop} - `,
-    `استلمنا من ${params.customerName} مبلغ ${formatRiyal(Math.abs(params.amount))} ${unit}، مقابل ${reason}، بتاريخ ${dateLabel}.`,
-    `المتبقي عليك: ${formatRiyal(Math.max(0, params.remainingDebt))} ${unit}.`,
+    `استلمنا من ${params.customerName} مبلغ ${formatRiyal(Math.abs(params.amount), 'YER')} ${unit}${conversionNote}، مقابل ${reason}، بتاريخ ${dateLabel}.`,
+    `المتبقي عليك: ${formatRiyal(Math.max(0, params.remainingDebt), 'YER')} ${unit}.`,
     `شكراً لتعاملك معنا.`,
   ].join('\n');
 }

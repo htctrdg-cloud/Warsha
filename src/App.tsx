@@ -32,11 +32,9 @@ import {
   RepairOrder,
   RepairPartUsage,
   Sale,
-  CurrencyCode,
-  CURRENCIES,
   getCurrencyUnit,
-  isValidCurrencyCode,
-  setActiveCurrency,
+  getSavedExchangeRates,
+  saveExchangeRates,
   formatArabicDate,
   formatArabicFullDate,
   formatRiyal,
@@ -133,11 +131,14 @@ export default function App() {
   const [state, setState] = useState<ShopDataState>(() =>
     loadInitialShopState(activeMerchantId)
   );
-  const activeCurrency: CurrencyCode = isValidCurrencyCode(state.profile.currency)
-    ? state.profile.currency
-    : 'YER';
-  const currencyUnit = getCurrencyUnit(activeCurrency);
-  setActiveCurrency(activeCurrency);
+  const currencyUnit = getCurrencyUnit('YER');
+  const [usdRateDraft, setUsdRateDraft] = useState<string>(() =>
+    String(getSavedExchangeRates().USD)
+  );
+  const [sarRateDraft, setSarRateDraft] = useState<string>(() =>
+    String(getSavedExchangeRates().SAR)
+  );
+  const [ratesSavedMsg, setRatesSavedMsg] = useState(false);
   const [activeScreen, setActiveScreen] = useState<ActiveView>('home');
   const [selectedRepairId, setSelectedRepairId] = useState<string | null>(null);
   const [showShopModal, setShowShopModal] = useState(false);
@@ -499,9 +500,6 @@ export default function App() {
             shopName: remoteProfile.shopName || prev.profile.shopName,
             businessType: remoteProfile.businessType || prev.profile.businessType,
             city: remoteProfile.city || prev.profile.city,
-            currency: isValidCurrencyCode(remoteProfile.currency)
-              ? remoteProfile.currency
-              : prev.profile.currency,
             onboardingDone: true,
           },
         }));
@@ -1209,6 +1207,9 @@ export default function App() {
         appliedSellPrice: sel.appliedSellPrice,
         totalSelling,
         totalCost,
+        originalCurrency: sel.originalCurrency,
+        originalUnitPrice: sel.originalUnitPrice,
+        exchangeRate: sel.exchangeRate,
         addedAt: now,
       };
     });
@@ -1232,6 +1233,9 @@ export default function App() {
       partsUsed,
       partsTotal,
       repairFee: Math.max(0, payload.repairFee),
+      feeCurrency: payload.feeCurrency,
+      feeOriginalAmount: payload.feeOriginalAmount,
+      feeExchangeRate: payload.feeExchangeRate,
       totalCost,
       status: 'under_repair',
       repairedAt: null,
@@ -1371,6 +1375,9 @@ export default function App() {
       appliedSellPrice: selection.appliedSellPrice,
       totalSelling: selection.appliedSellPrice * selection.quantity,
       totalCost: (selection.product.costPrice ?? 0) * selection.quantity,
+      originalCurrency: selection.originalCurrency,
+      originalUnitPrice: selection.originalUnitPrice,
+      exchangeRate: selection.exchangeRate,
       addedAt: now,
     };
 
@@ -1481,6 +1488,26 @@ export default function App() {
     }
 
     const now = new Date().toISOString();
+    const foreignCur =
+      input.invoiceCurrency && input.invoiceCurrency !== 'YER'
+        ? input.invoiceCurrency
+        : input.paidCurrency && input.paidCurrency !== 'YER'
+          ? input.paidCurrency
+          : undefined;
+    const lockedRateNote =
+      foreignCur &&
+      typeof input.originalAmount === 'number' &&
+      input.originalAmount > 0 &&
+      typeof input.exchangeRate === 'number' &&
+      input.exchangeRate > 0
+        ? `[${formatRiyal(input.originalAmount, foreignCur)} ${getCurrencyUnit(
+            foreignCur
+          )} × ${formatRiyal(input.exchangeRate, 'YER')} · ${
+            input.paidCurrency === 'YER' ? 'دفع يمني' : `دفع ${getCurrencyUnit(foreignCur)}`
+          }]`
+        : '';
+    const mergedNote = [input.note.trim(), lockedRateNote].filter(Boolean).join(' ');
+
     const voucher: ReceiptVoucher = {
       id: makeSafeId('vch'),
       voucherNumber: nextVoucherNumber,
@@ -1492,7 +1519,11 @@ export default function App() {
       paymentMethod: input.paymentMethod,
       paymentDate: input.paymentDate || now,
       reasonLabel: input.reasonLabel || 'سداد حساب',
-      note: input.note || '',
+      note: mergedNote,
+      invoiceCurrency: input.invoiceCurrency ?? 'YER',
+      paidCurrency: input.paidCurrency ?? 'YER',
+      originalAmount: input.originalAmount,
+      exchangeRate: input.exchangeRate,
       isReversal: false,
       reversesVoucherId: null,
       reversesVoucherNumber: null,
@@ -1572,6 +1603,11 @@ export default function App() {
       paymentDate: now,
       reasonLabel: `قيد عكسي لإلغاء سند #${orig.voucherNumber}`,
       note: orig.note,
+      invoiceCurrency: orig.invoiceCurrency,
+      paidCurrency: orig.paidCurrency,
+      originalAmount:
+        typeof orig.originalAmount === 'number' ? -Math.abs(orig.originalAmount) : undefined,
+      exchangeRate: orig.exchangeRate,
       isReversal: true,
       reversesVoucherId: orig.id,
       reversesVoucherNumber: orig.voucherNumber,
@@ -1742,11 +1778,16 @@ export default function App() {
     syncAfterLocalUpdate('purchases', purchase.id, 'upsert', purchase as unknown as Record<string, unknown>);
   };
 
-  const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
-    setActiveCurrency(nextCurrency);
-    const nextProfile = { ...state.profile, currency: nextCurrency };
-    setState((prev) => ({ ...prev, profile: nextProfile }));
-    syncAfterLocalUpdate('profile', 'profile', 'upsert', nextProfile as unknown as Record<string, unknown>);
+  const handleSaveExchangeRates = (e: React.FormEvent) => {
+    e.preventDefault();
+    const saved = saveExchangeRates({
+      USD: Number(usdRateDraft),
+      SAR: Number(sarRateDraft),
+    });
+    setUsdRateDraft(String(saved.USD));
+    setSarRateDraft(String(saved.SAR));
+    setRatesSavedMsg(true);
+    window.setTimeout(() => setRatesSavedMsg(false), 2000);
   };
 
   const handleSaveShopName = (e: React.FormEvent) => {
@@ -1940,8 +1981,6 @@ export default function App() {
         {activeScreen === 'home' && (
           <HomeScreen
             isAccountantMode={isAccountantMode}
-            currency={activeCurrency}
-            onChangeCurrency={handleChangeCurrency}
             sales={state.sales}
             customers={customersWithLedger}
             products={state.products}
@@ -2158,31 +2197,44 @@ export default function App() {
                   </div>
                 </form>
 
-                <div className="border-t border-slate-100 pt-4 space-y-2">
+                <form onSubmit={handleSaveExchangeRates} className="border-t border-slate-100 pt-4 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-sm font-bold text-slate-700">عملة الورشة</label>
-                    <span className="text-xs font-extrabold text-[#1A7F4B]">{currencyUnit}</span>
+                    <label className="text-sm font-bold text-slate-700">أسعار الصرف الافتراضية</label>
+                    <span className="text-[11px] font-semibold text-slate-500">قابلة للتعديل في كل سند</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {CURRENCIES.map((cur) => {
-                      const active = activeCurrency === cur.code;
-                      return (
-                        <button
-                          key={cur.code}
-                          type="button"
-                          onClick={() => handleChangeCurrency(cur.code)}
-                          className={`min-h-[46px] rounded-[12px] font-extrabold text-sm transition-colors ${
-                            active
-                              ? 'bg-[#1A7F4B] text-white shadow-xs'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          {cur.buttonLabel}
-                        </button>
-                      );
-                    })}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="bg-slate-50 border border-slate-200 rounded-[12px] p-2.5 space-y-1">
+                      <span className="block text-[11px] font-bold text-slate-600">1 دولار (ريال يمني)</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={1}
+                        step="any"
+                        value={usdRateDraft}
+                        onChange={(e) => setUsdRateDraft(e.target.value)}
+                        className="w-full min-h-[40px] px-2.5 rounded-lg border border-slate-200 bg-white text-sm font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
+                      />
+                    </div>
+                    <div className="bg-slate-50 border border-slate-200 rounded-[12px] p-2.5 space-y-1">
+                      <span className="block text-[11px] font-bold text-slate-600">1 سعودي (ريال يمني)</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={1}
+                        step="any"
+                        value={sarRateDraft}
+                        onChange={(e) => setSarRateDraft(e.target.value)}
+                        className="w-full min-h-[40px] px-2.5 rounded-lg border border-slate-200 bg-white text-sm font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
+                      />
+                    </div>
                   </div>
-                </div>
+                  <button
+                    type="submit"
+                    className="w-full min-h-[42px] rounded-[12px] bg-slate-900 text-white font-extrabold text-xs"
+                  >
+                    {ratesSavedMsg ? 'تم حفظ أسعار الصرف الافتراضية ✓' : 'حفظ أسعار الصرف'}
+                  </button>
+                </form>
 
                 {session.status !== 'trial' && (
                   <div className="border-t border-slate-100 pt-4 space-y-2.5">

@@ -529,8 +529,8 @@ function buildFirestorePayload(
     const isReversal = Boolean(v.isReversal);
     const rawAmt = Number(v.amount) || 0;
     const safeAmount = isReversal
-      ? -Math.max(1, Math.abs(rawAmt))
-      : Math.max(1, Math.abs(rawAmt));
+      ? -Math.max(0.01, Math.abs(rawAmt))
+      : Math.max(0.01, Math.abs(rawAmt));
     return {
       merchantId,
       voucherNumber: Math.max(1, Math.round(Number(v.voucherNumber) || 1)),

@@ -20,8 +20,6 @@ import {
 } from 'lucide-react';
 import {
   Customer,
-  CurrencyCode,
-  CURRENCIES,
   Payment,
   Product,
   Purchase,
@@ -55,8 +53,6 @@ export interface SavePurchasePayload {
 
 interface HomeScreenProps {
   isAccountantMode?: boolean;
-  currency?: CurrencyCode;
-  onChangeCurrency?: (currency: CurrencyCode) => void;
   sales: Sale[];
   customers: Customer[];
   products: Product[];
@@ -83,8 +79,6 @@ interface PurchaseConfirmationBanner {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   isAccountantMode = false,
-  currency = 'YER',
-  onChangeCurrency,
   sales,
   customers,
   products,
@@ -101,7 +95,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onCloseDay,
   onAddPurchase,
 }) => {
-  const currencyUnit = getCurrencyUnit(currency);
+  const currencyUnit = getCurrencyUnit('YER');
   const [salesFilter, setSalesFilter] = useState<'all' | 'cash' | 'wallet'>('all');
   const [showCloseDayModal, setShowCloseDayModal] = useState(false);
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
@@ -376,36 +370,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Currency Switcher Bar */}
-      <div className="bg-white rounded-[16px] px-3.5 py-2.5 shadow-[0_2px_8px_rgba(0,0,0,0.03)] border border-slate-200/80 flex items-center justify-between gap-2">
-        <span className="text-xs font-extrabold text-slate-600 shrink-0">العملة:</span>
-        {!isAccountantMode && onChangeCurrency ? (
-          <div className="grid grid-cols-3 gap-1.5 flex-1 max-w-[260px]">
-            {CURRENCIES.map((cur) => {
-              const active = currency === cur.code;
-              return (
-                <button
-                  key={cur.code}
-                  type="button"
-                  onClick={() => onChangeCurrency(cur.code)}
-                  className={`min-h-[34px] px-2 rounded-[10px] text-xs font-extrabold transition-colors ${
-                    active
-                      ? 'bg-[#1A7F4B] text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  {cur.buttonLabel}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <span className="text-xs font-extrabold text-[#1A7F4B] bg-emerald-50 px-3 py-1 rounded-[10px]">
-            {currencyUnit}
-          </span>
-        )}
-      </div>
-
       {/* Top Cards: بعت اليوم · ربحك اليوم · اشتريت اليوم · ديون (Accountant sees only ديون) */}
       <div
         className={`grid ${

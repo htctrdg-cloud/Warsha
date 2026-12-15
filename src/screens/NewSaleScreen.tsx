@@ -10,17 +10,24 @@ import {
   Ban,
 } from 'lucide-react';
 import {
+  CurrencyCode,
   Customer,
   PAYMENT_METHODS,
   PaymentMethod,
   Product,
   Sale,
   SaleItem,
+  convertFromYer,
+  convertToYer,
   formatRiyal,
   getCurrencyUnit,
+  getDefaultRateForCurrency,
+  getSavedExchangeRates,
   isWalletPayment,
 } from '../types';
+import { CurrencyRatePicker } from '../components/CurrencyRatePicker';
 import { makeSafeId } from '../services/shopStore';
+import { toAsciiDigits } from '../lib/smartPurchaseParser';
 
 interface NewSaleScreenProps {
   isAccountantMode?: boolean;
@@ -54,6 +61,11 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
 
   const [paidStr, setPaidStr] = useState<string>('');
   const [isPaidEdited, setIsPaidEdited] = useState(false);
+
+  const [saleCurrency, setSaleCurrency] = useState<CurrencyCode>('YER');
+  const [saleRateStr, setSaleRateStr] = useState<string>(() =>
+    String(getSavedExchangeRates().USD)
+  );
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [transferNote, setTransferNote] = useState('');
@@ -90,17 +102,62 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     [items]
   );
 
-  const effectiveSelling = isSellingEdited
-    ? Math.max(0, Number(customSellingStr) || 0)
-    : computedTotalSelling;
+  const activeSaleRate =
+    saleCurrency === 'YER'
+      ? 1
+      : Math.max(
+          0.01,
+          Number(toAsciiDigits(saleRateStr)) || getDefaultRateForCurrency(saleCurrency)
+        );
 
-  const effectivePaid = isPaidEdited
-    ? Math.max(0, Number(paidStr) || 0)
-    : effectiveSelling;
+  const defaultSellingInCurrency =
+    saleCurrency === 'YER'
+      ? computedTotalSelling
+      : convertFromYer(computedTotalSelling, saleCurrency, activeSaleRate);
+
+  const rawSellingInCurrency = isSellingEdited
+    ? Math.max(0, Number(toAsciiDigits(customSellingStr)) || 0)
+    : defaultSellingInCurrency;
+
+  const rawPaidInCurrency = isPaidEdited
+    ? Math.max(0, Number(toAsciiDigits(paidStr)) || 0)
+    : rawSellingInCurrency;
+
+  const effectiveSelling =
+    saleCurrency === 'YER'
+      ? rawSellingInCurrency
+      : Math.round(convertToYer(rawSellingInCurrency, saleCurrency, activeSaleRate));
+
+  const effectivePaid =
+    saleCurrency === 'YER'
+      ? rawPaidInCurrency
+      : Math.round(convertToYer(rawPaidInCurrency, saleCurrency, activeSaleRate));
 
   const remaining = Math.max(0, effectiveSelling - effectivePaid);
   const profit = effectiveSelling - computedTotalCost;
   const isFullDebt = effectiveSelling > 0 && effectivePaid === 0;
+
+  const handleSaleCurrencyChange = (nextCurrency: CurrencyCode) => {
+    const nextRate = getDefaultRateForCurrency(nextCurrency);
+    if (isSellingEdited) {
+      const convertedSell =
+        nextCurrency === 'YER'
+          ? Math.round(effectiveSelling)
+          : convertFromYer(effectiveSelling, nextCurrency, nextRate);
+      setCustomSellingStr(String(convertedSell));
+    }
+    if (isPaidEdited) {
+      const convertedPaid =
+        nextCurrency === 'YER'
+          ? Math.round(effectivePaid)
+          : convertFromYer(effectivePaid, nextCurrency, nextRate);
+      setPaidStr(String(convertedPaid));
+    }
+    setSaleCurrency(nextCurrency);
+    if (nextCurrency !== 'YER') {
+      setSaleRateStr(String(nextRate));
+    }
+  };
 
   const addProductToCart = (product: Product) => {
     setErrorMessage(null);
@@ -207,6 +264,15 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
       .map((i) => `${i.name} (${i.quantity} ${i.unit})`)
       .join('، ');
 
+    const currencyNote =
+      saleCurrency !== 'YER'
+        ? `[${formatRiyal(rawSellingInCurrency, saleCurrency)} ${getCurrencyUnit(saleCurrency)} × ${formatRiyal(
+            activeSaleRate,
+            'YER'
+          )}]`
+        : '';
+    const combinedNote = [manualNote.trim(), currencyNote].filter(Boolean).join(' ');
+
     const newSale: Sale = {
       id: makeSafeId('sale'),
       customerId: selectedCustomer ? selectedCustomer.id : null,
@@ -218,8 +284,8 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
       remaining,
       paymentMethod,
       transferNote: transferNote.trim(),
-      manualNote: manualNote.trim(),
-      itemsSummary: itemsSummary || manualNote.trim() || 'بيع قطعة غيار',
+      manualNote: combinedNote,
+      itemsSummary: itemsSummary || combinedNote || 'بيع قطعة غيار',
       itemsList: items,
       department: 'direct_parts',
       date: new Date().toISOString(),
@@ -239,6 +305,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     setIsSellingEdited(false);
     setPaidStr('');
     setIsPaidEdited(false);
+    setSaleCurrency('YER');
     setTransferNote('');
     setDebtWarningModal(false);
     setErrorMessage(null);
@@ -488,13 +555,27 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
 
       {/* Payment & Totals */}
       <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] space-y-4">
+        <div className="bg-slate-50 border border-slate-200 rounded-[14px] p-3">
+          <CurrencyRatePicker
+            currency={saleCurrency}
+            onCurrencyChange={handleSaleCurrencyChange}
+            exchangeRateStr={saleRateStr}
+            onExchangeRateChange={setSaleRateStr}
+            label="عملة مبلغ البيع"
+            compact
+          />
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
-            <label className="block text-sm font-extrabold text-slate-800">بكم بعت؟ ({currencyUnit})</label>
+            <label className="block text-sm font-extrabold text-slate-800">
+              بكم بعت؟ ({getCurrencyUnit(saleCurrency)})
+            </label>
             <input
               type="number"
               inputMode="decimal"
-              value={isSellingEdited ? customSellingStr : computedTotalSelling || ''}
+              step="any"
+              value={isSellingEdited ? customSellingStr : defaultSellingInCurrency || ''}
               onChange={(e) => {
                 setIsSellingEdited(true);
                 setCustomSellingStr(e.target.value);
@@ -502,17 +583,24 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
               placeholder="0"
               className="w-full min-h-[54px] px-4 rounded-[16px] border border-slate-200 bg-slate-50 text-2xl font-extrabold text-slate-900 tabular-nums focus:outline-none focus:border-[#1A7F4B]"
             />
+            {saleCurrency !== 'YER' && effectiveSelling > 0 && (
+              <p className="text-xs font-bold text-[#1A7F4B] tabular-nums">
+                المعادل باليمني: {formatRiyal(effectiveSelling)} {currencyUnit}
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-sm font-extrabold text-slate-800">كم دفع؟ ({currencyUnit})</label>
+              <label className="text-sm font-extrabold text-slate-800">
+                كم دفع؟ ({getCurrencyUnit(saleCurrency)})
+              </label>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
                     setIsPaidEdited(true);
-                    setPaidStr(String(effectiveSelling));
+                    setPaidStr(String(rawSellingInCurrency));
                   }}
                   className="text-xs font-extrabold text-[#1A7F4B] px-2 py-1 rounded-lg bg-[#1A7F4B]/10"
                 >
@@ -532,8 +620,9 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
             </div>
             <input
               type="number"
-              inputMode="numeric"
-              value={isPaidEdited ? paidStr : effectiveSelling || ''}
+              inputMode="decimal"
+              step="any"
+              value={isPaidEdited ? paidStr : rawSellingInCurrency || ''}
               onChange={(e) => {
                 setIsPaidEdited(true);
                 setPaidStr(e.target.value);
@@ -541,6 +630,11 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
               placeholder="0"
               className="w-full min-h-[54px] px-4 rounded-[16px] border border-slate-200 bg-slate-50 text-2xl font-extrabold text-slate-900 tabular-nums focus:outline-none focus:border-[#1A7F4B]"
             />
+            {saleCurrency !== 'YER' && effectivePaid > 0 && (
+              <p className="text-xs font-bold text-slate-600 tabular-nums">
+                المدفوع باليمني: {formatRiyal(effectivePaid)} {currencyUnit}
+              </p>
+            )}
           </div>
         </div>
 

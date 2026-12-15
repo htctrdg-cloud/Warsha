@@ -1,15 +1,20 @@
 import {
   CurrencyCode,
+  CurrencyTotals,
+  emptyCurrencyTotals,
+  formatCurrencyTotals,
   formatCurrencyValue,
   getActiveCurrency,
   getCurrencyUnit,
 } from './lib/currency';
-export type { CurrencyCode, ExchangeRates } from './lib/currency';
+export type { CurrencyCode, CurrencyTotals, ExchangeRates } from './lib/currency';
 export {
   CURRENCIES,
   DEFAULT_EXCHANGE_RATES,
   convertFromYer,
   convertToYer,
+  emptyCurrencyTotals,
+  formatCurrencyTotals,
   formatCurrencyValue,
   getActiveCurrency,
   getCurrencyMeta,
@@ -150,6 +155,7 @@ export interface Product {
   note: string;
   costPrice: number | null;
   sellingPrice: number | null;
+  priceCurrency?: CurrencyCode;
   stock: number | null;
   inventoryCategory?: ProductCategory;
   isCustom?: boolean;
@@ -194,6 +200,7 @@ export interface Sale {
   itemsSummary: string;
   itemsList: SaleItem[];
   department?: DepartmentType;
+  currency?: CurrencyCode;
   date: string;
   isDebt: boolean;
   updatedAt: string;
@@ -203,6 +210,7 @@ export interface Payment {
   id: string;
   customerId: string;
   amount: number;
+  currency?: CurrencyCode;
   paymentMethod: PaymentMethod;
   date: string;
   note: string;
@@ -321,6 +329,97 @@ export function formatRiyal(amount: number, currency?: CurrencyCode): string {
   return formatCurrencyValue(amount, currency ?? getActiveCurrency());
 }
 
+export function getRepairPartCurrency(part: RepairPartUsage): {
+  currency: CurrencyCode;
+  unitPrice: number;
+  totalPrice: number;
+} {
+  const hasPreConvertedRate =
+    typeof part.exchangeRate === 'number' && part.exchangeRate > 1;
+  if (hasPreConvertedRate) {
+    return {
+      currency: 'YER',
+      unitPrice: part.appliedSellPrice,
+      totalPrice: part.totalSelling,
+    };
+  }
+  const cur: CurrencyCode = part.originalCurrency ?? 'YER';
+  const unitPrice =
+    cur !== 'YER' && typeof part.originalUnitPrice === 'number'
+      ? part.originalUnitPrice
+      : part.appliedSellPrice;
+  const totalPrice = unitPrice * part.quantity;
+  return { currency: cur, unitPrice, totalPrice };
+}
+
+export function getRepairFeeCurrency(
+  repair: Pick<RepairOrder, 'repairFee' | 'feeCurrency' | 'feeOriginalAmount' | 'feeExchangeRate'>
+): {
+  currency: CurrencyCode;
+  amount: number;
+} {
+  const hasPreConvertedRate =
+    typeof repair.feeExchangeRate === 'number' && repair.feeExchangeRate > 1;
+  if (hasPreConvertedRate) {
+    return {
+      currency: 'YER',
+      amount: Math.max(0, Number(repair.repairFee) || 0),
+    };
+  }
+  const cur: CurrencyCode = repair.feeCurrency ?? 'YER';
+  const amount =
+    cur !== 'YER' && typeof repair.feeOriginalAmount === 'number'
+      ? Math.max(0, repair.feeOriginalAmount)
+      : Math.max(0, Number(repair.repairFee) || 0);
+  return { currency: cur, amount };
+}
+
+export function getRepairCurrencyBreakdown(
+  repair: Pick<
+    RepairOrder,
+    'partsUsed' | 'repairFee' | 'feeCurrency' | 'feeOriginalAmount' | 'feeExchangeRate'
+  >
+): {
+  parts: CurrencyTotals;
+  fee: CurrencyTotals;
+  total: CurrencyTotals;
+  primaryCurrency: CurrencyCode;
+} {
+  const parts = emptyCurrencyTotals();
+  for (const p of repair.partsUsed) {
+    const info = getRepairPartCurrency(p);
+    parts[info.currency] += info.totalPrice;
+  }
+  const feeInfo = getRepairFeeCurrency(repair);
+  const fee = emptyCurrencyTotals();
+  fee[feeInfo.currency] = feeInfo.amount;
+
+  const total: CurrencyTotals = {
+    YER: parts.YER + fee.YER,
+    SAR: parts.SAR + fee.SAR,
+    USD: parts.USD + fee.USD,
+  };
+
+  let primaryCurrency: CurrencyCode = feeInfo.currency;
+  if (total.SAR > 0 && total.YER === 0 && total.USD === 0) primaryCurrency = 'SAR';
+  else if (total.USD > 0 && total.YER === 0 && total.SAR === 0) primaryCurrency = 'USD';
+  else if (total.YER > 0 && total.SAR === 0 && total.USD === 0) primaryCurrency = 'YER';
+  else if (total.SAR > 0) primaryCurrency = 'SAR';
+  else if (total.USD > 0) primaryCurrency = 'USD';
+
+  return { parts, fee, total, primaryCurrency };
+}
+
+export function formatRepairTotal(
+  repair: Pick<
+    RepairOrder,
+    'partsUsed' | 'repairFee' | 'feeCurrency' | 'feeOriginalAmount' | 'feeExchangeRate'
+  >
+): string {
+  const breakdown = getRepairCurrencyBreakdown(repair);
+  return formatCurrencyTotals(breakdown.total, breakdown.primaryCurrency);
+}
+
 export function formatArabicDate(isoDate: string): string {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return isoDate;
@@ -392,10 +491,16 @@ export function normalizeYemenPhone(phone: string): string {
   return normalized;
 }
 
-export function buildWhatsAppUrl(phone: string, customerName: string, debtAmount: number): string {
+export function buildWhatsAppUrl(
+  phone: string,
+  customerName: string,
+  debtAmount: number,
+  debtText?: string
+): string {
   const normalized = normalizeYemenPhone(phone);
   const unit = getCurrencyUnit();
-  const message = `هلا ${customerName}، باقي عليك ${formatRiyal(debtAmount)} ${unit} من حساب الورشة، الله يحفظك مر علينا اليوم، شكراً`;
+  const formattedDebt = debtText ?? `${formatRiyal(debtAmount)} ${unit}`;
+  const message = `هلا ${customerName}، باقي عليك ${formattedDebt} من حساب الورشة، الله يحفظك مر علينا اليوم، شكراً`;
   const encoded = encodeURIComponent(message);
   return normalized ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
@@ -407,6 +512,7 @@ export function buildReceiptVoucherShareText(params: {
   reasonLabel: string;
   paymentDate: string;
   remainingDebt: number;
+  remainingByCurrency?: Partial<CurrencyTotals>;
   invoiceCurrency?: CurrencyCode;
   paidCurrency?: CurrencyCode;
   originalAmount?: number;
@@ -432,10 +538,13 @@ export function buildReceiptVoucherShareText(params: {
           foreignCurrency
         )} بسعر صرف ${formatRiyal(params.exchangeRate, 'YER')})`
       : '';
+  const remainingLabel = params.remainingByCurrency
+    ? formatCurrencyTotals(params.remainingByCurrency, foreignCurrency ?? 'YER')
+    : `${formatRiyal(Math.max(0, params.remainingDebt), 'YER')} ${unit}`;
   return [
     `ورشة ${shop} - `,
     `استلمنا من ${params.customerName} مبلغ ${formatRiyal(Math.abs(params.amount), 'YER')} ${unit}${conversionNote}، مقابل ${reason}، بتاريخ ${dateLabel}.`,
-    `المتبقي عليك: ${formatRiyal(Math.max(0, params.remainingDebt), 'YER')} ${unit}.`,
+    `المتبقي عليك: ${remainingLabel}.`,
     `شكراً لتعاملك معنا.`,
   ].join('\n');
 }
@@ -460,22 +569,38 @@ export function buildCustomerStatementWhatsAppUrl(
     totalDebit: number;
     totalCredit: number;
     finalBalance: number;
-    rows: { date: string; description: string; debit: number; credit: number; runningBalance: number }[];
+    remainingByCurrency?: Partial<CurrencyTotals>;
+    rows: {
+      date: string;
+      description: string;
+      debit: number;
+      credit: number;
+      runningBalance: number;
+      currency?: CurrencyCode;
+    }[];
   }
 ): string {
   const shop = shopName.trim() || 'ورشة الإصلاح';
-  const unit = getCurrencyUnit();
+  const unit = getCurrencyUnit('YER');
+  const finalLabel = bankStatement.remainingByCurrency
+    ? formatCurrencyTotals(bankStatement.remainingByCurrency, 'YER')
+    : `${formatRiyal(bankStatement.finalBalance, 'YER')} ${unit}`;
   const lines = [
     `ورشة ${shop}`,
     `كشف حساب الزبون: ${customerName}`,
     `-------------------`,
-    ...bankStatement.rows.slice(-12).map((r) =>
-      `• ${formatArabicDate(r.date)}: ${r.description} (عليه ${formatRiyal(r.debit)} | له ${formatRiyal(r.credit)}) - الرصيد: ${formatRiyal(r.runningBalance)}`
-    ),
+    ...bankStatement.rows.slice(-12).map((r) => {
+      const rUnit = getCurrencyUnit(r.currency ?? 'YER');
+      return `• ${formatArabicDate(r.date)}: ${r.description} (عليه ${formatRiyal(
+        r.debit,
+        r.currency ?? 'YER'
+      )} ${rUnit} | له ${formatRiyal(r.credit, r.currency ?? 'YER')} ${rUnit}) - الرصيد: ${formatRiyal(
+        r.runningBalance,
+        r.currency ?? 'YER'
+      )} ${rUnit}`;
+    }),
     `-------------------`,
-    `إجمالي المدين: ${formatRiyal(bankStatement.totalDebit)} ${unit}`,
-    `إجمالي الدائن: ${formatRiyal(bankStatement.totalCredit)} ${unit}`,
-    `الصافي المتبقي: ${formatRiyal(bankStatement.finalBalance)} ${unit}`,
+    `الصافي المتبقي: ${finalLabel}`,
     `شكراً لتعاملك معنا.`,
   ];
   const message = lines.join('\n');

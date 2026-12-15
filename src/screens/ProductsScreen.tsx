@@ -11,12 +11,8 @@ import {
 import {
   CurrencyCode,
   Product,
-  convertFromYer,
-  convertToYer,
   formatRiyal,
   getCurrencyUnit,
-  getDefaultRateForCurrency,
-  getSavedExchangeRates,
 } from '../types';
 import { CurrencyRatePicker } from '../components/CurrencyRatePicker';
 import { makeSafeId } from '../services/shopStore';
@@ -37,7 +33,6 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
   onUpsertProduct,
   onDeleteProduct,
 }) => {
-  const currencyUnit = getCurrencyUnit();
   const [query, setQuery] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -50,7 +45,6 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
   const [sellStr, setSellStr] = useState('');
   const [stockStr, setStockStr] = useState('');
   const [priceCurrency, setPriceCurrency] = useState<CurrencyCode>('YER');
-  const [exchangeRateStr, setExchangeRateStr] = useState<string>('535');
 
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<Product | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -121,6 +115,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
       note: '',
       costPrice: null,
       sellingPrice: null,
+      priceCurrency: 'YER',
       stock: null,
       inventoryCategory: 'spare_part',
       isCustom: true,
@@ -133,7 +128,6 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
     setSellStr('');
     setStockStr('');
     setPriceCurrency('YER');
-    setExchangeRateStr(String(getSavedExchangeRates().USD));
   };
 
   const openEditModal = (product: Product) => {
@@ -142,63 +136,30 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
     setName(product.name);
     setUnit(product.unit);
     setNote(product.note);
-    setPriceCurrency('YER');
-    setExchangeRateStr(String(getSavedExchangeRates().USD));
+    setPriceCurrency(product.priceCurrency ?? 'YER');
     setCostStr(product.costPrice !== null ? String(product.costPrice) : '');
     setSellStr(product.sellingPrice !== null ? String(product.sellingPrice) : '');
     setStockStr(product.stock !== null ? String(product.stock) : '');
   };
 
-  const handlePriceCurrencyChange = (nextCurrency: CurrencyCode) => {
-    const prevRate =
-      priceCurrency === 'YER'
-        ? 1
-        : Math.max(0.01, Number(toAsciiDigits(exchangeRateStr)) || getDefaultRateForCurrency(priceCurrency));
-    const nextRate = getDefaultRateForCurrency(nextCurrency);
-    const currentCostYer =
-      costStr.trim() === '' ? null : convertToYer(Number(toAsciiDigits(costStr)) || 0, priceCurrency, prevRate);
-    const currentSellYer =
-      sellStr.trim() === '' ? null : convertToYer(Number(toAsciiDigits(sellStr)) || 0, priceCurrency, prevRate);
-
-    setPriceCurrency(nextCurrency);
-    if (nextCurrency !== 'YER') {
-      setExchangeRateStr(String(nextRate));
-    }
-    if (currentCostYer !== null && Number.isFinite(currentCostYer)) {
-      const convertedCost = nextCurrency === 'YER' ? Math.round(currentCostYer) : convertFromYer(currentCostYer, nextCurrency, nextRate);
-      setCostStr(String(convertedCost));
-    }
-    if (currentSellYer !== null && Number.isFinite(currentSellYer)) {
-      const convertedSell = nextCurrency === 'YER' ? Math.round(currentSellYer) : convertFromYer(currentSellYer, nextCurrency, nextRate);
-      setSellStr(String(convertedSell));
-    }
-  };
-
-  const activeRateNum =
-    priceCurrency === 'YER'
-      ? 1
-      : Math.max(0.01, Number(toAsciiDigits(exchangeRateStr)) || getDefaultRateForCurrency(priceCurrency));
-
   const parsedCostRaw = costStr.trim() === '' ? null : Number(toAsciiDigits(costStr));
   const parsedSellRaw = sellStr.trim() === '' ? null : Number(toAsciiDigits(sellStr));
   const parsedStock = stockStr.trim() === '' ? null : Number(toAsciiDigits(stockStr));
 
-  const parsedCostYer =
+  const validCost =
     parsedCostRaw !== null && Number.isFinite(parsedCostRaw) && parsedCostRaw >= 0
-      ? convertToYer(parsedCostRaw, priceCurrency, activeRateNum)
+      ? parsedCostRaw
       : null;
-  const parsedSellYer =
+  const validSell =
     parsedSellRaw !== null && Number.isFinite(parsedSellRaw) && parsedSellRaw >= 0
-      ? convertToYer(parsedSellRaw, priceCurrency, activeRateNum)
+      ? parsedSellRaw
       : null;
 
   const liveProfit =
-    parsedCostYer !== null && parsedSellYer !== null
-      ? parsedSellYer - parsedCostYer
-      : null;
+    validCost !== null && validSell !== null ? validSell - validCost : null;
   const liveMarginPct =
-    liveProfit !== null && parsedCostYer !== null && parsedCostYer > 0
-      ? (liveProfit / parsedCostYer) * 100
+    liveProfit !== null && validCost !== null && validCost > 0
+      ? (liveProfit / validCost) * 100
       : null;
   const isSellingAtLoss = liveProfit !== null && liveProfit < 0;
 
@@ -211,15 +172,9 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
       name: name.trim(),
       unit: unit.trim() || 'قطعة',
       note: note.trim(),
-      costPrice: isAccountantMode
-        ? editingProduct.costPrice
-        : parsedCostYer !== null && Number.isFinite(parsedCostYer) && parsedCostYer >= 0
-          ? Math.round(parsedCostYer)
-          : null,
-      sellingPrice:
-        parsedSellYer !== null && Number.isFinite(parsedSellYer) && parsedSellYer >= 0
-          ? Math.round(parsedSellYer)
-          : null,
+      costPrice: isAccountantMode ? editingProduct.costPrice : validCost,
+      sellingPrice: validSell,
+      priceCurrency,
       stock: parsedStock !== null && Number.isFinite(parsedStock) && parsedStock >= 0 ? parsedStock : null,
       inventoryCategory: 'spare_part',
       updatedAt: new Date().toISOString(),
@@ -293,48 +248,58 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
 
       {!isAccountantMode && (profitInsights.best || profitInsights.worst) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {profitInsights.best && (
-            <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#1A7F4B]/10 text-[#1A7F4B] flex items-center justify-center shrink-0">
-                  <TrendingUp className="w-5 h-5" />
+          {profitInsights.best && (() => {
+            const bestCur = profitInsights.best.priceCurrency ?? 'YER';
+            return (
+              <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#1A7F4B]/10 text-[#1A7F4B] flex items-center justify-center shrink-0">
+                    <TrendingUp className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-500">أكثر قطعة تربحك</p>
+                    <p className="text-base font-extrabold text-slate-900 truncate">
+                      {profitInsights.best.name}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-500">أكثر قطعة تربحك</p>
-                  <p className="text-base font-extrabold text-slate-900 truncate">
-                    {profitInsights.best.name}
-                  </p>
-                </div>
+                <span className="text-base font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
+                  +{formatRiyal((profitInsights.best.sellingPrice ?? 0) - (profitInsights.best.costPrice ?? 0), bestCur)}{' '}
+                  {getCurrencyUnit(bestCur)}
+                </span>
               </div>
-              <span className="text-base font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
-                +{formatRiyal((profitInsights.best.sellingPrice ?? 0) - (profitInsights.best.costPrice ?? 0))} {currencyUnit}
-              </span>
-            </div>
-          )}
+            );
+          })()}
 
-          {profitInsights.worst && (
-            <div className="bg-red-50 border border-red-200 rounded-[16px] p-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-                  <TrendingDown className="w-5 h-5" />
+          {profitInsights.worst && (() => {
+            const worstCur = profitInsights.worst.priceCurrency ?? 'YER';
+            return (
+              <div className="bg-red-50 border border-red-200 rounded-[16px] p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                    <TrendingDown className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-red-600">أكثر قطعة تخسرك</p>
+                    <p className="text-base font-extrabold text-red-900 truncate">
+                      {profitInsights.worst.name}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-red-600">أكثر قطعة تخسرك</p>
-                  <p className="text-base font-extrabold text-red-900 truncate">
-                    {profitInsights.worst.name}
-                  </p>
-                </div>
+                <span className="text-base font-extrabold text-red-600 tabular-nums shrink-0">
+                  {formatRiyal((profitInsights.worst.sellingPrice ?? 0) - (profitInsights.worst.costPrice ?? 0), worstCur)}{' '}
+                  {getCurrencyUnit(worstCur)}
+                </span>
               </div>
-              <span className="text-base font-extrabold text-red-600 tabular-nums shrink-0">
-                {formatRiyal((profitInsights.worst.sellingPrice ?? 0) - (profitInsights.worst.costPrice ?? 0))} {currencyUnit}
-              </span>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
         {filteredProducts.map((product) => {
+          const pCur: CurrencyCode = product.priceCurrency ?? 'YER';
+          const pUnit = getCurrencyUnit(pCur);
           const hasPrices = product.costPrice !== null && product.sellingPrice !== null;
           const profit = hasPrices ? (product.sellingPrice ?? 0) - (product.costPrice ?? 0) : null;
           const marginPct =
@@ -372,13 +337,13 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                   {!isAccountantMode && (
                     <>
                       <span>
-                        التكلفة: {product.costPrice !== null ? formatRiyal(product.costPrice) : '—'}
+                        التكلفة: {product.costPrice !== null ? `${formatRiyal(product.costPrice, pCur)} ${pUnit}` : '—'}
                       </span>
                       <span aria-hidden="true">·</span>
                     </>
                   )}
                   <span>
-                    البيع: {product.sellingPrice !== null ? formatRiyal(product.sellingPrice) : '—'}
+                    البيع: {product.sellingPrice !== null ? `${formatRiyal(product.sellingPrice, pCur)} ${pUnit}` : '—'}
                   </span>
                   {product.stock !== null && (
                     <>
@@ -396,7 +361,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                 {isAccountantMode ? (
                   <span className="text-sm font-extrabold text-[#1A7F4B] tabular-nums">
                     {product.sellingPrice !== null
-                      ? `${formatRiyal(product.sellingPrice)} ${currencyUnit}`
+                      ? `${formatRiyal(product.sellingPrice, pCur)} ${pUnit}`
                       : 'أضف السعر'}
                   </span>
                 ) : isLoss ? (
@@ -407,7 +372,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                 ) : profit !== null ? (
                   <div>
                     <p className="text-sm font-extrabold text-[#1A7F4B] tabular-nums">
-                      ربح {formatRiyal(profit)}
+                      ربح {formatRiyal(profit, pCur)} {pUnit}
                     </p>
                     {marginPct !== null && (
                       <p className="text-[11px] font-bold text-slate-500 tabular-nums">
@@ -485,9 +450,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
             <div className="bg-slate-50 border border-slate-200 rounded-[14px] p-3 space-y-3">
               <CurrencyRatePicker
                 currency={priceCurrency}
-                onCurrencyChange={handlePriceCurrencyChange}
-                exchangeRateStr={exchangeRateStr}
-                onExchangeRateChange={setExchangeRateStr}
+                onCurrencyChange={setPriceCurrency}
                 label="عملة سعر القطعة"
                 compact
               />
@@ -508,11 +471,6 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                       placeholder="فارغ"
                       className="w-full min-h-[48px] px-3.5 rounded-[12px] border border-slate-200 bg-white text-base font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
                     />
-                    {priceCurrency !== 'YER' && parsedCostYer !== null && (
-                      <p className="text-[11px] font-bold text-slate-600 tabular-nums">
-                        = {formatRiyal(parsedCostYer, 'YER')} {currencyUnit}
-                      </p>
-                    )}
                   </div>
                 )}
 
@@ -530,11 +488,6 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                     placeholder="فارغ"
                     className="w-full min-h-[48px] px-3.5 rounded-[12px] border border-slate-200 bg-white text-base font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
                   />
-                  {priceCurrency !== 'YER' && parsedSellYer !== null && (
-                    <p className="text-[11px] font-bold text-[#1A7F4B] tabular-nums">
-                      = {formatRiyal(parsedSellYer, 'YER')} {currencyUnit}
-                    </p>
-                  )}
                 </div>
               </div>
             </div>
@@ -550,7 +503,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                     {isSellingAtLoss ? 'تنبيه: تبيع بخسارة!' : 'الربح'}
                   </p>
                   <p className="text-lg font-extrabold tabular-nums">
-                    {formatRiyal(liveProfit)} {currencyUnit}
+                    {formatRiyal(liveProfit, priceCurrency)} {getCurrencyUnit(priceCurrency)}
                   </p>
                 </div>
                 {liveMarginPct !== null && (

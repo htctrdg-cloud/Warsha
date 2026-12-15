@@ -143,3 +143,27 @@ export function formatCurrencyValue(amount: number, currency: CurrencyCode = 'YE
     maximumFractionDigits: 2,
   });
 }
+
+export type CurrencyTotals = Record<CurrencyCode, number>;
+
+export function emptyCurrencyTotals(): CurrencyTotals {
+  return { YER: 0, SAR: 0, USD: 0 };
+}
+
+export function formatCurrencyTotals(
+  totals: Partial<CurrencyTotals>,
+  fallbackCurrency: CurrencyCode = 'YER'
+): string {
+  const order: CurrencyCode[] = ['YER', 'SAR', 'USD'];
+  const parts: string[] = [];
+  for (const code of order) {
+    const raw = Number(totals[code] ?? 0);
+    if (Number.isFinite(raw) && Math.abs(raw) >= 0.005) {
+      parts.push(`${formatCurrencyValue(raw, code)} ${getCurrencyUnit(code)}`);
+    }
+  }
+  if (parts.length === 0) {
+    return `0 ${getCurrencyUnit(fallbackCurrency)}`;
+  }
+  return parts.join(' + ');
+}

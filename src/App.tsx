@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import {
   ActiveView,
+  CurrencyCode,
+  CurrencyTotals,
   Customer,
   Payment,
   PaymentMethod,
@@ -507,7 +509,14 @@ export default function App() {
       onProducts: (remoteProducts) => {
         setState((prev) => {
           const deletedSet = new Set(prev.deletedProductIds);
-          const merged = mergeByTimestamp(prev.products, remoteProducts).filter(
+          const localMap = new Map(prev.products.map((p) => [p.id, p]));
+          const enriched = remoteProducts.map((rp) => {
+            const local = localMap.get(rp.id);
+            return local
+              ? { ...rp, priceCurrency: rp.priceCurrency ?? local.priceCurrency }
+              : rp;
+          });
+          const merged = mergeByTimestamp(prev.products, enriched).filter(
             (p) => !deletedSet.has(p.id)
           );
           return {
@@ -523,16 +532,30 @@ export default function App() {
         }));
       },
       onSales: (remoteSales) => {
-        setState((prev) => ({
-          ...prev,
-          sales: mergeByTimestamp(prev.sales, remoteSales),
-        }));
+        setState((prev) => {
+          const localMap = new Map(prev.sales.map((s) => [s.id, s]));
+          const enriched = remoteSales.map((rs) => {
+            const local = localMap.get(rs.id);
+            return local ? { ...rs, currency: rs.currency ?? local.currency } : rs;
+          });
+          return {
+            ...prev,
+            sales: mergeByTimestamp(prev.sales, enriched),
+          };
+        });
       },
       onDebts: (remoteDebts) => {
-        setState((prev) => ({
-          ...prev,
-          payments: mergeByTimestamp(prev.payments, remoteDebts),
-        }));
+        setState((prev) => {
+          const localMap = new Map(prev.payments.map((p) => [p.id, p]));
+          const enriched = remoteDebts.map((rp) => {
+            const local = localMap.get(rp.id);
+            return local ? { ...rp, currency: rp.currency ?? local.currency } : rp;
+          });
+          return {
+            ...prev,
+            payments: mergeByTimestamp(prev.payments, enriched),
+          };
+        });
       },
       onPurchases: (remotePurchases) => {
         setState((prev) => {
@@ -560,10 +583,24 @@ export default function App() {
         }));
       },
       onRepairs: (remoteRepairs) => {
-        setState((prev) => ({
-          ...prev,
-          repairs: mergeByTimestamp(prev.repairs, remoteRepairs),
-        }));
+        setState((prev) => {
+          const localMap = new Map(prev.repairs.map((r) => [r.id, r]));
+          const enriched = remoteRepairs.map((rr) => {
+            const local = localMap.get(rr.id);
+            return local
+              ? {
+                  ...rr,
+                  feeCurrency: rr.feeCurrency ?? local.feeCurrency,
+                  feeOriginalAmount: rr.feeOriginalAmount ?? local.feeOriginalAmount,
+                  feeExchangeRate: rr.feeExchangeRate ?? local.feeExchangeRate,
+                }
+              : rr;
+          });
+          return {
+            ...prev,
+            repairs: mergeByTimestamp(prev.repairs, enriched),
+          };
+        });
       },
       onReceiptVouchers: (remoteVouchers) => {
         setState((prev) => ({
@@ -1055,23 +1092,29 @@ export default function App() {
       state.repairs,
       state.receiptVouchers
     );
-    if (ledger.remainingDebt <= 0) return;
+    if (!ledger.hasRemainingDebt) return;
 
     const now = new Date().toISOString();
-    const forgivenPayment: Payment = {
+    const currenciesToForgive: CurrencyCode[] = (['YER', 'SAR', 'USD'] as CurrencyCode[]).filter(
+      (cur) => ledger.remainingByCurrency[cur] > 0
+    );
+    const forgivenPayments: Payment[] = currenciesToForgive.map((cur) => ({
       id: makeSafeId('pay'),
       customerId,
-      amount: ledger.remainingDebt,
+      amount: ledger.remainingByCurrency[cur],
+      currency: cur,
       paymentMethod: 'other',
       date: now,
       note: 'سامحته لوجه الله',
       isForgiven: true,
       updatedAt: now,
-    };
+    }));
+
+    if (forgivenPayments.length === 0) return;
 
     setState((prev) => ({
       ...prev,
-      payments: [forgivenPayment, ...prev.payments],
+      payments: [...forgivenPayments, ...prev.payments],
       customers: prev.customers.map((c) => {
         if (c.id !== customerId) return c;
         const nextCustomer: Customer = {
@@ -1090,12 +1133,14 @@ export default function App() {
       }),
     }));
 
-    syncAfterLocalUpdate(
-      'debts',
-      forgivenPayment.id,
-      'upsert',
-      forgivenPayment as unknown as Record<string, unknown>
-    );
+    for (const fp of forgivenPayments) {
+      syncAfterLocalUpdate(
+        'debts',
+        fp.id,
+        'upsert',
+        fp as unknown as Record<string, unknown>
+      );
+    }
   };
 
   const handleArchiveCustomer = (customerId: string) => {
@@ -1475,14 +1520,39 @@ export default function App() {
     if (!Number.isFinite(input.amount) || input.amount <= 0) {
       return { ok: false, error: 'أدخل مبلغاً صحيحاً أكبر من صفر' };
     }
-    if (ledger.remainingDebt <= 0) {
+    if (!ledger.hasRemainingDebt) {
       return { ok: false, error: 'هذا الزبون مسدد بالكامل ولا يوجد عليه رصيد متبقي' };
     }
-    if (input.amount > ledger.remainingDebt) {
+
+    const targetCurrency: CurrencyCode = input.invoiceCurrency ?? 'YER';
+    const remainingInTarget = ledger.remainingByCurrency[targetCurrency];
+
+    if (targetCurrency !== 'YER') {
+      const origAmt = Number(input.originalAmount) || 0;
+      if (remainingInTarget <= 0) {
+        return {
+          ok: false,
+          error: `لا يوجد رصيد متبقي بعملة ${getCurrencyUnit(targetCurrency)} على هذا الزبون`,
+        };
+      }
+      if (origAmt <= 0) {
+        return { ok: false, error: `أدخل المبلغ بعملة ${getCurrencyUnit(targetCurrency)} بشكل صحيح` };
+      }
+      if (origAmt > remainingInTarget + 0.005) {
+        return {
+          ok: false,
+          error: `المبلغ المدخل (${formatRiyal(origAmt, targetCurrency)} ${getCurrencyUnit(
+            targetCurrency
+          )}) أكبر من المتبقي (${formatRiyal(remainingInTarget, targetCurrency)} ${getCurrencyUnit(
+            targetCurrency
+          )}) — لا يسمح بالرصيد السالب`,
+        };
+      }
+    } else if (input.amount > remainingInTarget + 0.01) {
       return {
         ok: false,
         error: `المبلغ المدخل (${formatRiyal(input.amount)} ${currencyUnit}) أكبر من المتبقي (${formatRiyal(
-          ledger.remainingDebt
+          remainingInTarget
         )} ${currencyUnit}) — لا يسمح بالرصيد السالب`,
       };
     }
@@ -1533,7 +1603,16 @@ export default function App() {
       updatedAt: now,
     };
 
-    const remainingAfter = Math.max(0, ledger.remainingDebt - voucher.amount);
+    const nextVouchersPreview = [voucher, ...state.receiptVouchers];
+    const previewNextLedger = computeCustomerDebtSummary(
+      input.customerId,
+      state.sales,
+      state.payments,
+      state.repairs,
+      nextVouchersPreview
+    );
+    const remainingAfter = previewNextLedger.remainingDebt;
+    const remainingByCurrencyAfter: CurrencyTotals = previewNextLedger.remainingByCurrency;
 
     setState((prev) => {
       const nextVouchers = [voucher, ...prev.receiptVouchers];
@@ -1573,7 +1652,7 @@ export default function App() {
       voucher as unknown as Record<string, unknown>
     );
 
-    return { ok: true, voucher, remainingAfter };
+    return { ok: true, voucher, remainingAfter, remainingByCurrencyAfter };
   };
 
   const handleReverseVoucher = (
@@ -1989,6 +2068,7 @@ export default function App() {
             closedDaysCount={state.closedDays.length}
             openRepairsCount={openRepairsCount}
             repairs={state.repairs}
+            debtLedgers={debtLedgers}
             onGoNewSale={() => setActiveScreen('new_sale')}
             onGoRepairs={() => setActiveScreen('repairs')}
             onGoDebts={() => setActiveScreen('debts')}
@@ -2053,6 +2133,7 @@ export default function App() {
             isAccountantMode={isAccountantMode}
             products={state.products}
             customers={customersWithLedger}
+            debtLedgers={debtLedgers}
             onSaveSale={handleSaveSale}
             onAddCustomer={handleAddCustomer}
           />
@@ -2069,6 +2150,7 @@ export default function App() {
 
         {activeScreen === 'debts' && (
           <DebtsScreen
+            shopName={session.shopName || state.profile.merchantName || 'ورشة الإصلاح'}
             isAccountantMode={isAccountantMode}
             customers={customersWithLedger}
             sales={state.sales}
@@ -2076,7 +2158,10 @@ export default function App() {
             repairs={state.repairs}
             receiptVouchers={state.receiptVouchers}
             debtLedgers={debtLedgers}
+            nextVoucherNumber={nextVoucherNumber}
             onRecordPayment={handleRecordPayment}
+            onCreateVoucher={handleCreateVoucher}
+            onReverseVoucher={handleReverseVoucher}
             onForgiveDebt={handleForgiveDebt}
             onArchiveCustomer={handleArchiveCustomer}
             onToggleBlockCustomer={handleToggleBlockCustomer}
@@ -2199,8 +2284,8 @@ export default function App() {
 
                 <form onSubmit={handleSaveExchangeRates} className="border-t border-slate-100 pt-4 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-sm font-bold text-slate-700">أسعار الصرف الافتراضية</label>
-                    <span className="text-[11px] font-semibold text-slate-500">قابلة للتعديل في كل سند</span>
+                    <label className="text-sm font-bold text-slate-700">أسعار الصرف الافتراضية لسندات القبض</label>
+                    <span className="text-[11px] font-semibold text-slate-500">تستخدم عند القبض فقط</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div className="bg-slate-50 border border-slate-200 rounded-[12px] p-2.5 space-y-1">

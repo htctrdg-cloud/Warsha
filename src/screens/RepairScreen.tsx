@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   CurrencyCode,
+  CurrencyTotals,
   Customer,
   Product,
   ReceiptVoucher,
@@ -29,15 +30,17 @@ import {
   RepairOrder,
   RepairPartUsage,
   RepairStatus,
-  convertFromYer,
-  convertToYer,
+  emptyCurrencyTotals,
   formatArabicFullDate,
   formatArabicTime,
+  formatCurrencyTotals,
+  formatRepairTotal,
   formatRiyal,
   getCurrencyUnit,
-  getDefaultRateForCurrency,
   getPaymentMethodShort,
-  getSavedExchangeRates,
+  getRepairCurrencyBreakdown,
+  getRepairFeeCurrency,
+  getRepairPartCurrency,
 } from '../types';
 import { CurrencyRatePicker } from '../components/CurrencyRatePicker';
 import { REPAIR_STATUS_META } from '../data/repairCatalog';
@@ -165,9 +168,6 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
   const [intakeParts, setIntakeParts] = useState<ConfirmedPartSelection[]>([]);
   const [intakeRepairFeeStr, setIntakeRepairFeeStr] = useState('');
   const [intakeFeeCurrency, setIntakeFeeCurrency] = useState<CurrencyCode>('YER');
-  const [intakeFeeRateStr, setIntakeFeeRateStr] = useState<string>(() =>
-    String(getSavedExchangeRates().USD)
-  );
   const [intakeNotes, setIntakeNotes] = useState('');
   const [intakeError, setIntakeError] = useState<string | null>(null);
   const [showIntakePartModal, setShowIntakePartModal] = useState(false);
@@ -176,9 +176,6 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
   const [showSheetPartModal, setShowSheetPartModal] = useState(false);
   const [feeDraft, setFeeDraft] = useState('');
   const [sheetFeeCurrency, setSheetFeeCurrency] = useState<CurrencyCode>('YER');
-  const [sheetFeeRateStr, setSheetFeeRateStr] = useState<string>(() =>
-    String(getSavedExchangeRates().USD)
-  );
   const [notesDraft, setNotesDraft] = useState('');
   const [feeSavedMsg, setFeeSavedMsg] = useState(false);
   const [confirmCancelRepair, setConfirmCancelRepair] = useState(false);
@@ -209,28 +206,9 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
 
   useEffect(() => {
     if (activeRepair) {
-      const savedFeeCurrency: CurrencyCode =
-        activeRepair.feeCurrency && activeRepair.feeCurrency !== 'YER'
-          ? activeRepair.feeCurrency
-          : 'YER';
-      const savedRate =
-        savedFeeCurrency === 'YER'
-          ? getSavedExchangeRates().USD
-          : activeRepair.feeExchangeRate && activeRepair.feeExchangeRate > 0
-            ? activeRepair.feeExchangeRate
-            : getDefaultRateForCurrency(savedFeeCurrency);
-
-      setSheetFeeCurrency(savedFeeCurrency);
-      setSheetFeeRateStr(String(savedRate));
-      if (savedFeeCurrency !== 'YER') {
-        const origAmt =
-          typeof activeRepair.feeOriginalAmount === 'number' && activeRepair.feeOriginalAmount >= 0
-            ? activeRepair.feeOriginalAmount
-            : convertFromYer(activeRepair.repairFee, savedFeeCurrency, savedRate);
-        setFeeDraft(String(origAmt));
-      } else {
-        setFeeDraft(String(activeRepair.repairFee));
-      }
+      const feeInfo = getRepairFeeCurrency(activeRepair);
+      setSheetFeeCurrency(feeInfo.currency);
+      setFeeDraft(String(feeInfo.amount));
       setNotesDraft(activeRepair.notes || '');
       setFeeSavedMsg(false);
       setConfirmCancelRepair(false);
@@ -299,55 +277,59 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
     setIntakeParts([]);
     setIntakeRepairFeeStr('');
     setIntakeFeeCurrency('YER');
-    setIntakeFeeRateStr(String(getSavedExchangeRates().USD));
     setIntakeNotes('');
     setIntakeError(null);
     setShowIntakeModal(true);
   };
-
-  const intakePartsTotal = useMemo(
-    () =>
-      intakeParts.reduce((sum, p) => sum + p.appliedSellPrice * p.quantity, 0),
-    [intakeParts]
-  );
-
-  const activeIntakeFeeRate =
-    intakeFeeCurrency === 'YER'
-      ? 1
-      : Math.max(
-          0.01,
-          Number(toAsciiDigits(intakeFeeRateStr)) || getDefaultRateForCurrency(intakeFeeCurrency)
-        );
 
   const intakeRepairFeeRaw = useMemo(() => {
     const val = Number(toAsciiDigits(intakeRepairFeeStr));
     return Number.isFinite(val) && val >= 0 ? val : 0;
   }, [intakeRepairFeeStr]);
 
-  const intakeRepairFeeNum = useMemo(
-    () =>
-      intakeFeeCurrency === 'YER'
-        ? Math.round(intakeRepairFeeRaw)
-        : Math.round(convertToYer(intakeRepairFeeRaw, intakeFeeCurrency, activeIntakeFeeRate)),
-    [intakeRepairFeeRaw, intakeFeeCurrency, activeIntakeFeeRate]
-  );
+  const intakePartsByCurrency = useMemo(() => {
+    const totals = emptyCurrencyTotals();
+    for (const p of intakeParts) {
+      const cur = p.originalCurrency ?? 'YER';
+      totals[cur] += p.appliedSellPrice * p.quantity;
+    }
+    return totals;
+  }, [intakeParts]);
+
+  const intakePrimaryPartsCurrency: CurrencyCode = useMemo(() => {
+    if (
+      intakePartsByCurrency.SAR > 0 &&
+      intakePartsByCurrency.YER === 0 &&
+      intakePartsByCurrency.USD === 0
+    ) {
+      return 'SAR';
+    }
+    if (
+      intakePartsByCurrency.USD > 0 &&
+      intakePartsByCurrency.YER === 0 &&
+      intakePartsByCurrency.SAR === 0
+    ) {
+      return 'USD';
+    }
+    if (
+      intakePartsByCurrency.YER > 0 &&
+      intakePartsByCurrency.SAR === 0 &&
+      intakePartsByCurrency.USD === 0
+    ) {
+      return 'YER';
+    }
+    return intakeFeeCurrency;
+  }, [intakePartsByCurrency, intakeFeeCurrency]);
+
+  const intakeTotalByCurrency = useMemo(() => {
+    const totals: CurrencyTotals = { ...intakePartsByCurrency };
+    totals[intakeFeeCurrency] += intakeRepairFeeRaw;
+    return totals;
+  }, [intakePartsByCurrency, intakeFeeCurrency, intakeRepairFeeRaw]);
 
   const handleIntakeFeeCurrencyChange = (nextCurrency: CurrencyCode) => {
-    const nextRate = getDefaultRateForCurrency(nextCurrency);
-    if (intakeRepairFeeStr.trim() !== '') {
-      const converted =
-        nextCurrency === 'YER'
-          ? Math.round(intakeRepairFeeNum)
-          : convertFromYer(intakeRepairFeeNum, nextCurrency, nextRate);
-      setIntakeRepairFeeStr(String(converted));
-    }
     setIntakeFeeCurrency(nextCurrency);
-    if (nextCurrency !== 'YER') {
-      setIntakeFeeRateStr(String(nextRate));
-    }
   };
-
-  const intakeTotalEstimate = intakePartsTotal + intakeRepairFeeNum;
 
   // Adjust displayed stock in intake parts modal by subtracting already-staged quantities
   const productsWithStagedDeduction = useMemo(() => {
@@ -413,10 +395,10 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
       hasWarranty: intakeHasWarranty,
       warrantyDuration: intakeHasWarranty ? intakeWarrantyDuration.trim() : '',
       parts: intakeParts,
-      repairFee: intakeRepairFeeNum,
+      repairFee: intakeRepairFeeRaw,
       feeCurrency: intakeFeeCurrency,
       feeOriginalAmount: intakeRepairFeeRaw,
-      feeExchangeRate: intakeFeeCurrency === 'YER' ? 1 : activeIntakeFeeRate,
+      feeExchangeRate: undefined,
       notes: intakeNotes.trim(),
     });
 
@@ -482,61 +464,46 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
       .filter(Boolean)
       .join(' · ');
 
-    const activeSheetFeeRate =
-      sheetFeeCurrency === 'YER'
-        ? 1
-        : Math.max(
-            0.01,
-            Number(toAsciiDigits(sheetFeeRateStr)) || getDefaultRateForCurrency(sheetFeeCurrency)
-          );
-    const feeDraftRawNum = Math.max(0, Number(toAsciiDigits(feeDraft)) || 0);
-    const feeDraftYer =
-      sheetFeeCurrency === 'YER'
-        ? Math.round(feeDraftRawNum)
-        : Math.round(convertToYer(feeDraftRawNum, sheetFeeCurrency, activeSheetFeeRate));
+    const feeDraftNum = Math.max(0, Number(toAsciiDigits(feeDraft)) || 0);
+    const activeRepairBreakdown = getRepairCurrencyBreakdown(activeRepair);
+    const sheetBreakdown = getRepairCurrencyBreakdown({
+      ...activeRepair,
+      repairFee: feeDraftNum,
+      feeCurrency: sheetFeeCurrency,
+      feeOriginalAmount: feeDraftNum,
+      feeExchangeRate: undefined,
+    });
 
     const handleSheetFeeCurrencyChange = (nextCurrency: CurrencyCode) => {
-      const nextRate = getDefaultRateForCurrency(nextCurrency);
-      if (feeDraft.trim() !== '') {
-        const converted =
-          nextCurrency === 'YER'
-            ? Math.round(feeDraftYer)
-            : convertFromYer(feeDraftYer, nextCurrency, nextRate);
-        setFeeDraft(String(converted));
-      }
       setSheetFeeCurrency(nextCurrency);
-      if (nextCurrency !== 'YER') {
-        setSheetFeeRateStr(String(nextRate));
-      }
     };
 
-    const suggestedForeignPart = activeRepair.partsUsed.find(
-      (p) => p.originalCurrency && p.originalCurrency !== 'YER'
-    );
+    const hasRemainingCustomerDebt = ledger
+      ? ledger.hasRemainingDebt
+      : customerRemaining > 0;
+
     const suggestedInvoiceCurrency: CurrencyCode =
-      activeRepair.feeCurrency && activeRepair.feeCurrency !== 'YER'
-        ? activeRepair.feeCurrency
-        : suggestedForeignPart?.originalCurrency || 'YER';
-    const suggestedExchangeRate: number | undefined =
-      activeRepair.feeCurrency && activeRepair.feeCurrency !== 'YER'
-        ? activeRepair.feeExchangeRate
-        : suggestedForeignPart?.exchangeRate;
+      activeRepairBreakdown.total.SAR > 0
+        ? 'SAR'
+        : activeRepairBreakdown.total.USD > 0
+          ? 'USD'
+          : ledger && ledger.remainingByCurrency.SAR > 0 && ledger.remainingByCurrency.YER <= 0
+            ? 'SAR'
+            : ledger && ledger.remainingByCurrency.USD > 0 && ledger.remainingByCurrency.YER <= 0
+              ? 'USD'
+              : 'YER';
 
     const handleSaveFeeAndNotes = () => {
       const nextFeeRaw = Number(toAsciiDigits(feeDraft));
       const safeRaw =
         Number.isFinite(nextFeeRaw) && nextFeeRaw >= 0 ? nextFeeRaw : 0;
-      const nextFeeYer =
-        sheetFeeCurrency === 'YER'
-          ? Math.round(safeRaw)
-          : Math.round(convertToYer(safeRaw, sheetFeeCurrency, activeSheetFeeRate));
-      const nextTotalCost = activeRepair.partsTotal + nextFeeYer;
+      const nextTotalCost = activeRepair.partsTotal + safeRaw;
       onUpdateRepair({
         ...activeRepair,
-        repairFee: nextFeeYer,
+        repairFee: safeRaw,
         feeCurrency: sheetFeeCurrency,
         feeOriginalAmount: safeRaw,
-        feeExchangeRate: sheetFeeCurrency === 'YER' ? 1 : activeSheetFeeRate,
+        feeExchangeRate: undefined,
         totalCost: nextTotalCost,
         notes: notesDraft.trim(),
         updatedAt: new Date().toISOString(),
@@ -653,42 +620,52 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
               <p className="text-[11px] font-bold text-slate-500">تكلفة هذا التصليح</p>
               <p className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                {formatRiyal(activeRepair.totalCost)} {currencyUnit}
+                {formatRepairTotal(activeRepair)}
               </p>
             </div>
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
               <p className="text-[11px] font-bold text-[#1A7F4B]">المستلم لهذا الجهاز</p>
               <p className="text-sm sm:text-base font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
-                {formatRiyal(Math.max(0, directRepairPaid))} {currencyUnit}
+                {formatRiyal(Math.max(0, directRepairPaid), 'YER')} {currencyUnit}
               </p>
             </div>
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
               <p className="text-[11px] font-bold text-slate-500">إجمالي حساب الزبون</p>
               <p className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                {formatRiyal(ledger?.totalDebt ?? activeRepair.totalCost)} {currencyUnit}
+                {ledger
+                  ? formatCurrencyTotals(
+                      ledger.debtByCurrency,
+                      activeRepairBreakdown.primaryCurrency
+                    )
+                  : formatRepairTotal(activeRepair)}
               </p>
             </div>
             <div
               className={`rounded-xl p-2.5 border ${
-                customerRemaining > 0
+                hasRemainingCustomerDebt
                   ? 'bg-red-50 border-red-200'
                   : 'bg-emerald-50 border-emerald-200'
               }`}
             >
               <p
                 className={`text-[11px] font-bold ${
-                  customerRemaining > 0 ? 'text-red-700' : 'text-[#1A7F4B]'
+                  hasRemainingCustomerDebt ? 'text-red-700' : 'text-[#1A7F4B]'
                 }`}
               >
                 باقي عليه الكلي
               </p>
               <p
                 className={`text-sm sm:text-base font-extrabold tabular-nums mt-0.5 ${
-                  customerRemaining > 0 ? 'text-red-600' : 'text-[#1A7F4B]'
+                  hasRemainingCustomerDebt ? 'text-red-600' : 'text-[#1A7F4B]'
                 }`}
               >
-                {customerRemaining > 0
-                  ? `${formatRiyal(customerRemaining)} ${currencyUnit}`
+                {hasRemainingCustomerDebt
+                  ? ledger
+                    ? formatCurrencyTotals(
+                        ledger.remainingByCurrency,
+                        activeRepairBreakdown.primaryCurrency
+                      )
+                    : `${formatRiyal(customerRemaining)} ${currencyUnit}`
                   : 'مسدد (0)'}
               </p>
             </div>
@@ -703,7 +680,11 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                 القطع المستخدمة ({activeRepair.partsUsed.length})
               </h3>
               <p className="text-xs font-semibold text-slate-500 tabular-nums">
-                إجمالي القطع: {formatRiyal(activeRepair.partsTotal)} {currencyUnit}
+                إجمالي القطع:{' '}
+                {formatCurrencyTotals(
+                  activeRepairBreakdown.parts,
+                  activeRepairBreakdown.primaryCurrency
+                )}
               </p>
             </div>
 
@@ -725,34 +706,29 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-[14px] overflow-hidden">
-              {activeRepair.partsUsed.map((part: RepairPartUsage) => (
-                <div
-                  key={part.id}
-                  className="px-3.5 py-3 bg-white flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-extrabold text-slate-900 truncate">
-                      {part.partName}
-                    </p>
-                    <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                      الكمية: {part.quantity} {part.unit} × سعر القطعة{' '}
-                      {formatRiyal(part.appliedSellPrice)} {currencyUnit}
-                      {part.originalCurrency &&
-                        part.originalCurrency !== 'YER' &&
-                        typeof part.originalUnitPrice === 'number' &&
-                        typeof part.exchangeRate === 'number' && (
-                          <span className="text-[#1A7F4B] font-bold mr-1">
-                            ({formatRiyal(part.originalUnitPrice, part.originalCurrency)}{' '}
-                            {getCurrencyUnit(part.originalCurrency)} × {part.exchangeRate})
-                          </span>
-                        )}
-                    </p>
+              {activeRepair.partsUsed.map((part: RepairPartUsage) => {
+                const pInfo = getRepairPartCurrency(part);
+                const pUnit = getCurrencyUnit(pInfo.currency);
+                return (
+                  <div
+                    key={part.id}
+                    className="px-3.5 py-3 bg-white flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900 truncate">
+                        {part.partName}
+                      </p>
+                      <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                        الكمية: {part.quantity} {part.unit} × سعر القطعة{' '}
+                        {formatRiyal(pInfo.unitPrice, pInfo.currency)} {pUnit}
+                      </p>
+                    </div>
+                    <span className="text-sm font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
+                      {formatRiyal(pInfo.totalPrice, pInfo.currency)} {pUnit}
+                    </span>
                   </div>
-                  <span className="text-sm font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
-                    {formatRiyal(part.totalSelling)} {currencyUnit}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -767,8 +743,6 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
             <CurrencyRatePicker
               currency={sheetFeeCurrency}
               onCurrencyChange={handleSheetFeeCurrencyChange}
-              exchangeRateStr={sheetFeeRateStr}
-              onExchangeRateChange={setSheetFeeRateStr}
               disabled={activeRepair.status === 'cancelled'}
               label="عملة أجرة الإصلاح"
               compact
@@ -790,11 +764,6 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                 onChange={(e) => setFeeDraft(e.target.value)}
                 className="w-full min-h-[50px] px-4 rounded-[14px] border border-slate-200 bg-slate-50 text-lg font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
               />
-              {sheetFeeCurrency !== 'YER' && (
-                <p className="text-[11px] font-bold text-[#1A7F4B] tabular-nums">
-                  المعادل باليمني: {formatRiyal(feeDraftYer, 'YER')} {currencyUnit}
-                </p>
-              )}
             </div>
 
             <div className="space-y-1.5">
@@ -814,13 +783,20 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
 
           <div className="bg-emerald-50 border border-emerald-200 rounded-[14px] p-3.5 flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-bold text-slate-700 tabular-nums">
-              القطع ({formatRiyal(activeRepair.partsTotal)}) + أجرة الإصلاح (
-              {formatRiyal(feeDraftYer)})
+              القطع (
+              {formatCurrencyTotals(
+                sheetBreakdown.parts,
+                sheetBreakdown.primaryCurrency
+              )}
+              ) + أجرة الإصلاح ({formatRiyal(feeDraftNum, sheetFeeCurrency)}{' '}
+              {getCurrencyUnit(sheetFeeCurrency)})
             </div>
             <div className="text-lg font-extrabold text-[#1A7F4B] tabular-nums">
               الإجمالي:{' '}
-              {formatRiyal(activeRepair.partsTotal + feeDraftYer)}{' '}
-              {currencyUnit}
+              {formatCurrencyTotals(
+                sheetBreakdown.total,
+                sheetBreakdown.primaryCurrency
+              )}
             </div>
           </div>
 
@@ -868,7 +844,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
 
             <button
               type="button"
-              disabled={customerRemaining <= 0 || !customer}
+              disabled={!hasRemainingCustomerDebt || !customer}
               onClick={() => setVoucherModalState({ mode: 'create' })}
               className={`min-h-[52px] rounded-[14px] bg-emerald-50 border border-[#1A7F4B]/30 text-[#1A7F4B] font-extrabold text-sm flex items-center justify-center gap-2 active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed ${
                 activeRepair.status === 'delivered' ||
@@ -879,7 +855,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
             >
               <ReceiptText className="w-5 h-5" />
               <span>
-                {customerRemaining > 0
+                {hasRemainingCustomerDebt
                   ? `سند قبض جديد (#${nextVoucherNumber})`
                   : 'الحساب مسدد بالكامل'}
               </span>
@@ -1016,12 +992,12 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
             initialVoucher={voucherModalState.voucher ?? null}
             customer={customer}
             customerRemainingDebt={customerRemaining}
+            customerRemainingByCurrency={ledger?.remainingByCurrency}
             defaultRepairId={activeRepair.id}
             defaultReasonLabel={`إصلاح ${activeRepair.deviceCategory}${
               activeRepair.power ? ` ${activeRepair.power}` : ''
             }`}
             defaultInvoiceCurrency={suggestedInvoiceCurrency}
-            defaultExchangeRate={suggestedExchangeRate}
             onCreateVoucher={onCreateVoucher}
             onReverseVoucher={onReverseVoucher}
             onClose={() => setVoucherModalState(null)}
@@ -1219,7 +1195,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
 
                 <div className="text-left shrink-0">
                   <p className="text-base font-extrabold text-slate-900 tabular-nums">
-                    {formatRiyal(repair.totalCost)} {currencyUnit}
+                    {formatRepairTotal(repair)}
                   </p>
                   <span className="text-[11px] font-bold text-[#1A7F4B]">
                     فتح ورقة التصليح
@@ -1449,44 +1425,39 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
 
               {intakeParts.length > 0 && (
                 <div className="space-y-1.5">
-                  {intakeParts.map((part, idx) => (
-                    <div
-                      key={`${part.product.id}_${idx}`}
-                      className="bg-white rounded-xl px-3 py-2 border border-slate-200 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-extrabold text-slate-900 truncate">
-                          {part.product.name}
-                        </p>
-                        <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                          {part.quantity} {part.product.unit} ×{' '}
-                          {formatRiyal(part.appliedSellPrice)} ={' '}
-                          {formatRiyal(part.appliedSellPrice * part.quantity)} {currencyUnit}
-                          {part.originalCurrency &&
-                            part.originalCurrency !== 'YER' &&
-                            typeof part.originalUnitPrice === 'number' &&
-                            typeof part.exchangeRate === 'number' && (
-                              <span className="text-[#1A7F4B] font-bold mr-1">
-                                ({formatRiyal(part.originalUnitPrice, part.originalCurrency)}{' '}
-                                {getCurrencyUnit(part.originalCurrency)} × {part.exchangeRate})
-                              </span>
-                            )}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setIntakeParts((prev) =>
-                            prev.filter((_, i) => i !== idx)
-                          )
-                        }
-                        aria-label="إزالة"
-                        className="p-1.5 text-red-600"
+                  {intakeParts.map((part, idx) => {
+                    const pCur = part.originalCurrency ?? 'YER';
+                    const pUnit = getCurrencyUnit(pCur);
+                    return (
+                      <div
+                        key={`${part.product.id}_${idx}`}
+                        className="bg-white rounded-xl px-3 py-2 border border-slate-200 flex items-center justify-between gap-2 text-xs"
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-slate-900 truncate">
+                            {part.product.name}
+                          </p>
+                          <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                            {part.quantity} {part.product.unit} ×{' '}
+                            {formatRiyal(part.appliedSellPrice, pCur)} ={' '}
+                            {formatRiyal(part.appliedSellPrice * part.quantity, pCur)} {pUnit}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIntakeParts((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          aria-label="إزالة"
+                          className="p-1.5 text-red-600"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1494,8 +1465,6 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                 <CurrencyRatePicker
                   currency={intakeFeeCurrency}
                   onCurrencyChange={handleIntakeFeeCurrencyChange}
-                  exchangeRateStr={intakeFeeRateStr}
-                  onExchangeRateChange={setIntakeFeeRateStr}
                   label="عملة أجرة الإصلاح"
                   compact
                 />
@@ -1504,10 +1473,13 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
                   <label className="block text-[11px] font-extrabold text-slate-700">
-                    سعر القطع ({currencyUnit})
+                    سعر القطع
                   </label>
                   <div className="min-h-[46px] px-3 rounded-xl bg-white border border-slate-200 flex items-center text-sm font-extrabold text-slate-800 tabular-nums">
-                    {formatRiyal(intakePartsTotal)} {currencyUnit}
+                    {formatCurrencyTotals(
+                      intakePartsByCurrency,
+                      intakePrimaryPartsCurrency
+                    )}
                   </div>
                 </div>
                 <div className="space-y-1">
@@ -1524,18 +1496,13 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                     placeholder="0"
                     className="w-full min-h-[46px] px-3 rounded-xl border border-slate-200 bg-white text-base font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
                   />
-                  {intakeFeeCurrency !== 'YER' && intakeRepairFeeNum > 0 && (
-                    <p className="text-[11px] font-bold text-[#1A7F4B] tabular-nums">
-                      = {formatRiyal(intakeRepairFeeNum, 'YER')} {currencyUnit}
-                    </p>
-                  )}
                 </div>
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-emerald-200 text-sm font-extrabold text-[#1A7F4B]">
                 <span>الإجمالي المعتمد:</span>
                 <span className="text-lg tabular-nums">
-                  {formatRiyal(intakeTotalEstimate)} {currencyUnit}
+                  {formatCurrencyTotals(intakeTotalByCurrency, intakeFeeCurrency)}
                 </span>
               </div>
             </div>

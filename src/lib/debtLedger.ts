@@ -1,11 +1,19 @@
 import {
+  CurrencyCode,
+  CurrencyTotals,
   Customer,
   Payment,
   ReceiptVoucher,
   RepairOrder,
   Sale,
+  convertToYer,
+  emptyCurrencyTotals,
+  formatCurrencyTotals,
   formatRiyal,
+  getCurrencyUnit,
   getPaymentMethodShort,
+  getRepairCurrencyBreakdown,
+  getRepairFeeCurrency,
 } from '../types';
 
 export interface CustomerDebtSummary {
@@ -18,9 +26,14 @@ export interface CustomerDebtSummary {
   totalCashPaid: number;
   /** مجموع المبالغ المسامح بها */
   totalForgiven: number;
-  /** الرصيد المتبقي على الزبون = max(0, totalDebt - totalPaid) */
+  /** الرصيد المتبقي على الزبون للترتيب والحفظ */
   remainingDebt: number;
-  /** حالة السداد: true فقط إذا كان باقي عليه === 0 تماماً */
+  /** الرصيد المتبقي مفصلاً حسب كل عملة (يمني / سعودي / دولار) */
+  debtByCurrency: CurrencyTotals;
+  paidByCurrency: CurrencyTotals;
+  remainingByCurrency: CurrencyTotals;
+  hasRemainingDebt: boolean;
+  /** حالة السداد: true فقط إذا كان باقي عليه === 0 في كل العملات */
   isSettled: boolean;
   /** هل لدى الزبون سجل ديون أو تصليح أو دفعات أو سندات سابقة */
   hasDebtHistory: boolean;
@@ -37,6 +50,8 @@ export interface BankStatementRow {
   debit: number;
   credit: number;
   runningBalance: number;
+  currency: CurrencyCode;
+  foreignDisplay?: string;
   sourceId: string;
   isReversedOriginal?: boolean;
   reversedByVoucherNumber?: number | null;
@@ -48,6 +63,7 @@ export interface CustomerBankStatement {
   totalDebit: number;
   totalCredit: number;
   finalBalance: number;
+  remainingByCurrency: CurrencyTotals;
 }
 
 export function computeCustomerDebtSummary(
@@ -58,9 +74,10 @@ export function computeCustomerDebtSummary(
   receiptVouchers: ReceiptVoucher[] = [],
   fallbackLastPaymentDate: string | null = null
 ): CustomerDebtSummary {
-  let totalDebt = 0;
-  let totalCashPaidRaw = 0;
-  let totalForgiven = 0;
+  const debtByCurrency = emptyCurrencyTotals();
+  const cashPaidByCurrency = emptyCurrencyTotals();
+  const forgivenByCurrency = emptyCurrencyTotals();
+
   let hasAnyVoucher = false;
   let latestMs = fallbackLastPaymentDate ? Date.parse(fallbackLastPaymentDate) : 0;
   if (Number.isNaN(latestMs)) latestMs = 0;
@@ -78,7 +95,8 @@ export function computeCustomerDebtSummary(
     if (s.customerId !== customerId) continue;
     const credit = Math.max(0, Number(s.remaining) || 0);
     if (credit > 0) {
-      totalDebt += credit;
+      const cur: CurrencyCode = s.currency ?? 'YER';
+      debtByCurrency[cur] += credit;
       trackDate(s.date);
     }
   }
@@ -86,9 +104,13 @@ export function computeCustomerDebtSummary(
   for (const r of repairs) {
     if (r.customerId !== customerId) continue;
     if (r.status === 'cancelled') continue;
-    const cost = Math.max(0, Number(r.totalCost) || 0);
-    if (cost > 0) {
-      totalDebt += cost;
+    const breakdown = getRepairCurrencyBreakdown(r);
+    const hasPositive =
+      breakdown.total.YER > 0 || breakdown.total.SAR > 0 || breakdown.total.USD > 0;
+    if (hasPositive) {
+      debtByCurrency.YER += breakdown.total.YER;
+      debtByCurrency.SAR += breakdown.total.SAR;
+      debtByCurrency.USD += breakdown.total.USD;
       trackDate(r.receivedAt);
     }
   }
@@ -97,10 +119,11 @@ export function computeCustomerDebtSummary(
     if (p.customerId !== customerId) continue;
     const amt = Math.max(0, Number(p.amount) || 0);
     if (amt <= 0) continue;
+    const cur: CurrencyCode = p.currency ?? 'YER';
     if (p.isForgiven) {
-      totalForgiven += amt;
+      forgivenByCurrency[cur] += amt;
     } else {
-      totalCashPaidRaw += amt;
+      cashPaidByCurrency[cur] += amt;
     }
     trackDate(p.date);
   }
@@ -108,17 +131,67 @@ export function computeCustomerDebtSummary(
   for (const v of receiptVouchers) {
     if (v.customerId !== customerId) continue;
     hasAnyVoucher = true;
-    const amt = Number(v.amount) || 0;
-    if (amt !== 0) {
-      totalCashPaidRaw += amt;
+    const settledForeignCur =
+      v.invoiceCurrency && v.invoiceCurrency !== 'YER' ? v.invoiceCurrency : null;
+    if (
+      settledForeignCur &&
+      typeof v.originalAmount === 'number' &&
+      v.originalAmount !== 0
+    ) {
+      cashPaidByCurrency[settledForeignCur] += Number(v.originalAmount) || 0;
       trackDate(v.paymentDate || v.createdAt);
+    } else {
+      const amt = Number(v.amount) || 0;
+      if (amt !== 0) {
+        cashPaidByCurrency.YER += amt;
+        trackDate(v.paymentDate || v.createdAt);
+      }
     }
   }
 
-  const totalCashPaid = Math.max(0, totalCashPaidRaw);
-  const totalPaid = Math.max(0, totalCashPaid + totalForgiven);
-  const remainingDebt = Math.max(0, totalDebt - totalPaid);
-  const hasDebtHistory = totalDebt > 0 || totalPaid > 0 || hasAnyVoucher;
+  const paidByCurrency: CurrencyTotals = {
+    YER: Math.max(0, cashPaidByCurrency.YER + forgivenByCurrency.YER),
+    SAR: Math.max(0, cashPaidByCurrency.SAR + forgivenByCurrency.SAR),
+    USD: Math.max(0, cashPaidByCurrency.USD + forgivenByCurrency.USD),
+  };
+
+  const round2 = (n: number) => Math.max(0, Math.round(n * 100) / 100);
+  const remainingByCurrency: CurrencyTotals = {
+    YER: round2(debtByCurrency.YER - paidByCurrency.YER),
+    SAR: round2(debtByCurrency.SAR - paidByCurrency.SAR),
+    USD: round2(debtByCurrency.USD - paidByCurrency.USD),
+  };
+
+  const hasRemainingDebt =
+    remainingByCurrency.YER > 0 ||
+    remainingByCurrency.SAR > 0 ||
+    remainingByCurrency.USD > 0;
+
+  const totalDebt = debtByCurrency.YER;
+  const totalCashPaid = Math.max(0, cashPaidByCurrency.YER);
+  const totalForgiven = Math.max(0, forgivenByCurrency.YER);
+  const totalPaid = paidByCurrency.YER;
+  const remainingDebt =
+    remainingByCurrency.SAR === 0 && remainingByCurrency.USD === 0
+      ? remainingByCurrency.YER
+      : round2(
+          remainingByCurrency.YER +
+            (remainingByCurrency.SAR > 0
+              ? convertToYer(remainingByCurrency.SAR, 'SAR')
+              : 0) +
+            (remainingByCurrency.USD > 0
+              ? convertToYer(remainingByCurrency.USD, 'USD')
+              : 0)
+        );
+
+  const hasDebtHistory =
+    debtByCurrency.YER > 0 ||
+    debtByCurrency.SAR > 0 ||
+    debtByCurrency.USD > 0 ||
+    paidByCurrency.YER > 0 ||
+    paidByCurrency.SAR > 0 ||
+    paidByCurrency.USD > 0 ||
+    hasAnyVoucher;
 
   return {
     customerId,
@@ -127,7 +200,11 @@ export function computeCustomerDebtSummary(
     totalCashPaid,
     totalForgiven,
     remainingDebt,
-    isSettled: remainingDebt === 0,
+    debtByCurrency,
+    paidByCurrency,
+    remainingByCurrency,
+    hasRemainingDebt,
+    isSettled: !hasRemainingDebt,
     hasDebtHistory,
     lastActivityDate: latestIso,
   };
@@ -164,6 +241,14 @@ export function buildCustomerBankStatement(
   repairs: RepairOrder[],
   receiptVouchers: ReceiptVoucher[]
 ): CustomerBankStatement {
+  const summary = computeCustomerDebtSummary(
+    customerId,
+    sales,
+    payments,
+    repairs,
+    receiptVouchers
+  );
+
   interface RawEntry {
     id: string;
     date: string;
@@ -173,6 +258,8 @@ export function buildCustomerBankStatement(
     description: string;
     debit: number;
     credit: number;
+    currency: CurrencyCode;
+    foreignDisplay?: string;
     sourceId: string;
     isReversedOriginal?: boolean;
     reversedByVoucherNumber?: number | null;
@@ -185,17 +272,24 @@ export function buildCustomerBankStatement(
     if (s.customerId !== customerId) continue;
     const debtAmt = Math.max(0, Number(s.remaining) || 0);
     if (debtAmt <= 0) continue;
-    const summary = s.itemsSummary || s.manualNote || 'مبيعات آجل';
-    const paidPart = s.paid > 0 ? ` (دفع ${formatRiyal(s.paid)} عند الشراء)` : '';
+    const saleCur: CurrencyCode = s.currency ?? 'YER';
+    const summaryLabel = s.itemsSummary || s.manualNote || 'مبيعات آجل';
+    const paidPart =
+      s.paid > 0
+        ? ` (دفع ${formatRiyal(s.paid, saleCur)} ${getCurrencyUnit(saleCur)} عند الشراء)`
+        : '';
     entries.push({
       id: `stmt_sale_${s.id}`,
       date: s.date,
       sortMs: Date.parse(s.date) || 0,
       type: 'sale',
       referenceNumber: null,
-      description: `بضاعة آجل: ${summary}${paidPart}`,
+      description: `بضاعة آجل: ${summaryLabel}${paidPart}`,
       debit: debtAmt,
       credit: 0,
+      currency: saleCur,
+      foreignDisplay:
+        saleCur !== 'YER' ? `${formatRiyal(debtAmt, saleCur)} ${getCurrencyUnit(saleCur)}` : undefined,
       sourceId: s.id,
     });
   }
@@ -203,18 +297,35 @@ export function buildCustomerBankStatement(
   for (const r of repairs) {
     if (r.customerId !== customerId) continue;
     if (r.status === 'cancelled') continue;
-    const cost = Math.max(0, Number(r.totalCost) || 0);
-    if (cost <= 0) continue;
+    const breakdown = getRepairCurrencyBreakdown(r);
+    const feeInfo = getRepairFeeCurrency(r);
+    const hasPositive =
+      breakdown.total.YER > 0 || breakdown.total.SAR > 0 || breakdown.total.USD > 0;
+    if (!hasPositive) continue;
     const deviceLabel = [r.deviceCategory, r.model, r.power].filter(Boolean).join(' ');
+    const primaryCur = breakdown.primaryCurrency;
+    const primaryDebit =
+      breakdown.total.YER > 0 && breakdown.total.SAR === 0 && breakdown.total.USD === 0
+        ? breakdown.total.YER
+        : breakdown.total[primaryCur];
+
     entries.push({
       id: `stmt_repair_${r.id}`,
       date: r.receivedAt,
       sortMs: Date.parse(r.receivedAt) || 0,
       type: 'repair',
       referenceNumber: `#${r.trackingNumber}`,
-      description: `تصليح #${r.trackingNumber}: ${deviceLabel} (قطع ${formatRiyal(r.partsTotal)} + أجرة الإصلاح ${formatRiyal(r.repairFee)})`,
-      debit: cost,
+      description: `تصليح #${r.trackingNumber}: ${deviceLabel} (قطع ${formatCurrencyTotals(
+        breakdown.parts,
+        primaryCur
+      )} + أجرة الإصلاح ${formatCurrencyTotals(breakdown.fee, feeInfo.currency)})`,
+      debit: primaryDebit,
       credit: 0,
+      currency: primaryCur,
+      foreignDisplay:
+        primaryCur !== 'YER'
+          ? formatCurrencyTotals(breakdown.total, primaryCur)
+          : undefined,
       sourceId: r.id,
     });
   }
@@ -223,6 +334,7 @@ export function buildCustomerBankStatement(
     if (p.customerId !== customerId) continue;
     const amt = Math.max(0, Number(p.amount) || 0);
     if (amt <= 0) continue;
+    const cur: CurrencyCode = p.currency ?? 'YER';
     entries.push({
       id: `stmt_pay_${p.id}`,
       date: p.date,
@@ -234,6 +346,8 @@ export function buildCustomerBankStatement(
         : `سداد (${getPaymentMethodShort(p.paymentMethod)})${p.note ? ` · ${p.note}` : ''}`,
       debit: 0,
       credit: amt,
+      currency: cur,
+      foreignDisplay: cur !== 'YER' ? `${formatRiyal(amt, cur)} ${getCurrencyUnit(cur)}` : undefined,
       sourceId: p.id,
     });
   }
@@ -242,7 +356,15 @@ export function buildCustomerBankStatement(
     if (v.customerId !== customerId) continue;
     const dateIso = v.paymentDate || v.createdAt;
     const methodLabel = getPaymentMethodShort(v.paymentMethod);
+    const settledCur =
+      v.invoiceCurrency && v.invoiceCurrency !== 'YER' ? v.invoiceCurrency : 'YER';
+    const hasForeignSettlement =
+      settledCur !== 'YER' && typeof v.originalAmount === 'number' && v.originalAmount !== 0;
+
     if (v.isReversal) {
+      const creditVal = hasForeignSettlement
+        ? -Math.abs(Number(v.originalAmount) || 0)
+        : -Math.abs(Number(v.amount) || 0);
       entries.push({
         id: `stmt_voucher_${v.id}`,
         date: v.createdAt || dateIso,
@@ -251,20 +373,38 @@ export function buildCustomerBankStatement(
         referenceNumber: `سند #${v.voucherNumber}`,
         description: `قيد عكسي #${v.voucherNumber} لإلغاء سند #${v.reversesVoucherNumber ?? ''}`,
         debit: 0,
-        credit: -Math.abs(Number(v.amount) || 0),
+        credit: creditVal,
+        currency: settledCur,
+        foreignDisplay: hasForeignSettlement
+          ? `${formatRiyal(Math.abs(Number(v.amount) || 0), 'YER')} ${getCurrencyUnit('YER')}`
+          : undefined,
         sourceId: v.id,
         reversesVoucherNumber: v.reversesVoucherNumber,
       });
     } else {
+      const creditVal = hasForeignSettlement
+        ? Math.abs(Number(v.originalAmount) || 0)
+        : Math.abs(Number(v.amount) || 0);
+      const conversionTag =
+        hasForeignSettlement && typeof v.exchangeRate === 'number' && v.exchangeRate > 0
+          ? ` (${formatRiyal(Math.abs(Number(v.amount) || 0), 'YER')} ${getCurrencyUnit('YER')} × ${formatRiyal(
+              v.exchangeRate,
+              'YER'
+            )})`
+          : '';
       entries.push({
         id: `stmt_voucher_${v.id}`,
         date: v.createdAt || dateIso,
         sortMs: Date.parse(v.createdAt || dateIso) || 0,
         type: 'voucher',
         referenceNumber: `سند #${v.voucherNumber}`,
-        description: `سند قبض #${v.voucherNumber} (${methodLabel}) — ${v.reasonLabel || 'سداد'}`,
+        description: `سند قبض #${v.voucherNumber} (${methodLabel}) — ${v.reasonLabel || 'سداد'}${conversionTag}`,
         debit: 0,
-        credit: Math.abs(Number(v.amount) || 0),
+        credit: creditVal,
+        currency: settledCur,
+        foreignDisplay: hasForeignSettlement
+          ? `${formatRiyal(Math.abs(Number(v.amount) || 0), 'YER')} ${getCurrencyUnit('YER')}`
+          : undefined,
         sourceId: v.id,
         isReversedOriginal: Boolean(v.reversedByVoucherId),
         reversedByVoucherNumber: v.reversedByVoucherNumber,
@@ -278,14 +418,16 @@ export function buildCustomerBankStatement(
     return a.id.localeCompare(b.id);
   });
 
-  let running = 0;
+  const runningByCur = emptyCurrencyTotals();
   let totalDebit = 0;
   let totalCredit = 0;
 
   const rows: BankStatementRow[] = entries.map((e) => {
-    totalDebit += e.debit;
-    totalCredit += e.credit;
-    running = running + e.debit - e.credit;
+    if (e.currency === 'YER') {
+      totalDebit += e.debit;
+      totalCredit += e.credit;
+    }
+    runningByCur[e.currency] = runningByCur[e.currency] + e.debit - e.credit;
     return {
       id: e.id,
       date: e.date,
@@ -294,7 +436,9 @@ export function buildCustomerBankStatement(
       description: e.description,
       debit: e.debit,
       credit: e.credit,
-      runningBalance: Math.max(0, running),
+      runningBalance: Math.max(0, runningByCur[e.currency]),
+      currency: e.currency,
+      foreignDisplay: e.foreignDisplay,
       sourceId: e.sourceId,
       isReversedOriginal: e.isReversedOriginal,
       reversedByVoucherNumber: e.reversedByVoucherNumber,
@@ -306,6 +450,7 @@ export function buildCustomerBankStatement(
     rows,
     totalDebit,
     totalCredit: Math.max(0, totalCredit),
-    finalBalance: Math.max(0, totalDebit - Math.max(0, totalCredit)),
+    finalBalance: summary.remainingDebt,
+    remainingByCurrency: summary.remainingByCurrency,
   };
 }

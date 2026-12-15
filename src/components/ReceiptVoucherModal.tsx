@@ -15,6 +15,7 @@ import {
 import {
   CURRENCIES,
   CurrencyCode,
+  CurrencyTotals,
   Customer,
   PaymentMethod,
   ReceiptVoucher,
@@ -25,6 +26,7 @@ import {
   convertToYer,
   formatArabicFullDate,
   formatArabicTime,
+  formatCurrencyTotals,
   formatRiyal,
   getCurrencyUnit,
   getDefaultRateForCurrency,
@@ -53,6 +55,7 @@ export interface CreateVoucherResult {
   error?: string;
   voucher?: ReceiptVoucher;
   remainingAfter?: number;
+  remainingByCurrencyAfter?: CurrencyTotals;
 }
 
 interface ReceiptVoucherModalProps {
@@ -62,6 +65,7 @@ interface ReceiptVoucherModalProps {
   initialVoucher?: ReceiptVoucher | null;
   customer?: Customer | null;
   customerRemainingDebt?: number;
+  customerRemainingByCurrency?: CurrencyTotals;
   defaultRepairId?: string | null;
   defaultReasonLabel?: string;
   defaultInvoiceCurrency?: CurrencyCode;
@@ -90,6 +94,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   initialVoucher = null,
   customer = null,
   customerRemainingDebt = 0,
+  customerRemainingByCurrency,
   defaultRepairId = null,
   defaultReasonLabel = 'سداد حساب',
   defaultInvoiceCurrency = 'YER',
@@ -99,7 +104,42 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   onClose,
 }) => {
   const currencyUnit = getCurrencyUnit('YER');
-  const initialCurrency: CurrencyCode = defaultInvoiceCurrency ?? 'YER';
+
+  const effectiveRemainingByCurrency: CurrencyTotals = useMemo(() => {
+    if (customerRemainingByCurrency) {
+      return {
+        YER: Math.max(0, Number(customerRemainingByCurrency.YER) || 0),
+        SAR: Math.max(0, Number(customerRemainingByCurrency.SAR) || 0),
+        USD: Math.max(0, Number(customerRemainingByCurrency.USD) || 0),
+      };
+    }
+    return { YER: Math.max(0, customerRemainingDebt), SAR: 0, USD: 0 };
+  }, [customerRemainingByCurrency, customerRemainingDebt]);
+
+  const hasAnyRemainingDebt =
+    effectiveRemainingByCurrency.YER > 0 ||
+    effectiveRemainingByCurrency.SAR > 0 ||
+    effectiveRemainingByCurrency.USD > 0;
+
+  const initialCurrency: CurrencyCode = (() => {
+    if (
+      defaultInvoiceCurrency &&
+      effectiveRemainingByCurrency[defaultInvoiceCurrency] > 0
+    ) {
+      return defaultInvoiceCurrency;
+    }
+    if (effectiveRemainingByCurrency.SAR > 0 && effectiveRemainingByCurrency.YER <= 0) {
+      return 'SAR';
+    }
+    if (effectiveRemainingByCurrency.USD > 0 && effectiveRemainingByCurrency.YER <= 0) {
+      return 'USD';
+    }
+    if (effectiveRemainingByCurrency.YER > 0) return 'YER';
+    if (effectiveRemainingByCurrency.SAR > 0) return 'SAR';
+    if (effectiveRemainingByCurrency.USD > 0) return 'USD';
+    return defaultInvoiceCurrency ?? 'YER';
+  })();
+
   const initialRate =
     initialCurrency !== 'YER'
       ? typeof defaultExchangeRate === 'number' && defaultExchangeRate > 0
@@ -111,20 +151,33 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     mode === 'view' ? initialVoucher : null
   );
   const [remainingAfterSave, setRemainingAfterSave] = useState<number>(customerRemainingDebt);
+  const [remainingByCurrencyAfterSave, setRemainingByCurrencyAfterSave] =
+    useState<CurrencyTotals>(effectiveRemainingByCurrency);
 
   const [invoiceCurrency, setInvoiceCurrency] = useState<CurrencyCode>(initialCurrency);
   const [paidCurrency, setPaidCurrency] = useState<CurrencyCode>('YER');
   const [exchangeRateStr, setExchangeRateStr] = useState<string>(String(initialRate));
-  const [amountStr, setAmountStr] = useState<string>(
-    customerRemainingDebt > 0 ? String(customerRemainingDebt) : ''
-  );
+
   const [foreignAmountStr, setForeignAmountStr] = useState<string>(() => {
-    if (initialCurrency !== 'YER' && customerRemainingDebt > 0 && initialRate > 0) {
-      return String(convertFromYer(customerRemainingDebt, initialCurrency, initialRate));
+    if (initialCurrency !== 'YER') {
+      const rem = effectiveRemainingByCurrency[initialCurrency];
+      return rem > 0 ? String(rem) : '';
     }
     return '';
   });
-  const [lastEditedField, setLastEditedField] = useState<'yer' | 'foreign'>('yer');
+
+  const [amountStr, setAmountStr] = useState<string>(() => {
+    if (initialCurrency !== 'YER') {
+      const rem = effectiveRemainingByCurrency[initialCurrency];
+      return rem > 0 ? String(convertToYer(rem, initialCurrency, initialRate)) : '';
+    }
+    const remYer = effectiveRemainingByCurrency.YER;
+    return remYer > 0 ? String(remYer) : '';
+  });
+
+  const [lastEditedField, setLastEditedField] = useState<'yer' | 'foreign'>(
+    initialCurrency !== 'YER' ? 'foreign' : 'yer'
+  );
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [paymentDateInput, setPaymentDateInput] = useState<string>(() => {
@@ -142,9 +195,17 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   const [confirmReverse, setConfirmReverse] = useState(false);
   const [reversalError, setReversalError] = useState<string | null>(null);
 
+  // Active foreign currency involved in conversion (either invoice is foreign, or YER invoice paid in foreign cash)
+  const conversionCurrency: CurrencyCode | null =
+    invoiceCurrency !== 'YER'
+      ? invoiceCurrency
+      : paidCurrency !== 'YER'
+        ? paidCurrency
+        : null;
+
   const activeRateNum = Number(toAsciiDigits(exchangeRateStr));
   const validRate =
-    invoiceCurrency === 'YER'
+    conversionCurrency === null
       ? 1
       : Number.isFinite(activeRateNum) && activeRateNum > 0
         ? activeRateNum
@@ -153,21 +214,46 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   const handleSelectInvoiceCurrency = (nextCode: CurrencyCode) => {
     setErrorMsg(null);
     setInvoiceCurrency(nextCode);
+    setPaidCurrency('YER');
     if (nextCode === 'YER') {
-      setPaidCurrency('YER');
       setLastEditedField('yer');
+      setForeignAmountStr('');
+      const remYer = effectiveRemainingByCurrency.YER;
+      setAmountStr(remYer > 0 ? String(remYer) : '');
       return;
     }
     const nextRate = getDefaultRateForCurrency(nextCode);
     setExchangeRateStr(String(nextRate));
-    setPaidCurrency('YER');
+    setLastEditedField('foreign');
+    const remForeign = effectiveRemainingByCurrency[nextCode];
+    if (remForeign > 0) {
+      setForeignAmountStr(String(remForeign));
+      setAmountStr(String(convertToYer(remForeign, nextCode, nextRate)));
+    } else {
+      setForeignAmountStr('');
+      setAmountStr('');
+    }
+  };
+
+  const handleSelectPaidCurrencyForYerInvoice = (nextPaid: CurrencyCode) => {
+    setErrorMsg(null);
+    setPaidCurrency(nextPaid);
+    if (nextPaid === 'YER') {
+      setForeignAmountStr('');
+      setLastEditedField('yer');
+      return;
+    }
+    const nextRate = getDefaultRateForCurrency(nextPaid);
+    setExchangeRateStr(String(nextRate));
     const currentYer = Number(toAsciiDigits(amountStr));
     if (Number.isFinite(currentYer) && currentYer > 0) {
-      setForeignAmountStr(String(convertFromYer(currentYer, nextCode, nextRate)));
+      setForeignAmountStr(String(convertFromYer(currentYer, nextPaid, nextRate)));
       setLastEditedField('yer');
-    } else if (customerRemainingDebt > 0) {
-      setAmountStr(String(customerRemainingDebt));
-      setForeignAmountStr(String(convertFromYer(customerRemainingDebt, nextCode, nextRate)));
+    } else if (effectiveRemainingByCurrency.YER > 0) {
+      setAmountStr(String(effectiveRemainingByCurrency.YER));
+      setForeignAmountStr(
+        String(convertFromYer(effectiveRemainingByCurrency.YER, nextPaid, nextRate))
+      );
       setLastEditedField('yer');
     } else {
       setForeignAmountStr('');
@@ -177,19 +263,19 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   const handleExchangeRateChange = (rawVal: string) => {
     setErrorMsg(null);
     setExchangeRateStr(rawVal);
-    if (invoiceCurrency === 'YER') return;
+    if (!conversionCurrency) return;
     const nextRate = Number(toAsciiDigits(rawVal));
     if (!Number.isFinite(nextRate) || nextRate <= 0) return;
 
     if (lastEditedField === 'foreign') {
       const foreignVal = Number(toAsciiDigits(foreignAmountStr));
       if (Number.isFinite(foreignVal) && foreignVal > 0) {
-        setAmountStr(String(convertToYer(foreignVal, invoiceCurrency, nextRate)));
+        setAmountStr(String(convertToYer(foreignVal, conversionCurrency, nextRate)));
       }
     } else {
       const yerVal = Number(toAsciiDigits(amountStr));
       if (Number.isFinite(yerVal) && yerVal > 0) {
-        setForeignAmountStr(String(convertFromYer(yerVal, invoiceCurrency, nextRate)));
+        setForeignAmountStr(String(convertFromYer(yerVal, conversionCurrency, nextRate)));
       }
     }
   };
@@ -198,15 +284,15 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     setErrorMsg(null);
     setLastEditedField('foreign');
     setForeignAmountStr(rawVal);
-    if (invoiceCurrency === 'YER') return;
+    if (!conversionCurrency) return;
     if (rawVal.trim() === '') {
       setAmountStr('');
       return;
     }
     const foreignVal = Number(toAsciiDigits(rawVal));
-    const rate = validRate > 0 ? validRate : getDefaultRateForCurrency(invoiceCurrency);
+    const rate = validRate > 0 ? validRate : getDefaultRateForCurrency(conversionCurrency);
     if (Number.isFinite(foreignVal) && foreignVal >= 0 && rate > 0) {
-      setAmountStr(String(convertToYer(foreignVal, invoiceCurrency, rate)));
+      setAmountStr(String(convertToYer(foreignVal, conversionCurrency, rate)));
     }
   };
 
@@ -214,25 +300,36 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     setErrorMsg(null);
     setLastEditedField('yer');
     setAmountStr(rawVal);
-    if (invoiceCurrency === 'YER') return;
+    if (!conversionCurrency) return;
     if (rawVal.trim() === '') {
       setForeignAmountStr('');
       return;
     }
     const yerVal = Number(toAsciiDigits(rawVal));
-    const rate = validRate > 0 ? validRate : getDefaultRateForCurrency(invoiceCurrency);
+    const rate = validRate > 0 ? validRate : getDefaultRateForCurrency(conversionCurrency);
     if (Number.isFinite(yerVal) && yerVal >= 0 && rate > 0) {
-      setForeignAmountStr(String(convertFromYer(yerVal, invoiceCurrency, rate)));
+      setForeignAmountStr(String(convertFromYer(yerVal, conversionCurrency, rate)));
     }
   };
 
+  const remainingForSelectedInvoice = effectiveRemainingByCurrency[invoiceCurrency];
+
   const handleFillFullRemaining = () => {
     setErrorMsg(null);
-    setLastEditedField('yer');
-    setAmountStr(String(customerRemainingDebt));
     if (invoiceCurrency !== 'YER') {
+      const remForeign = effectiveRemainingByCurrency[invoiceCurrency];
       const rate = validRate > 0 ? validRate : getDefaultRateForCurrency(invoiceCurrency);
-      setForeignAmountStr(String(convertFromYer(customerRemainingDebt, invoiceCurrency, rate)));
+      setLastEditedField('foreign');
+      setForeignAmountStr(String(remForeign));
+      setAmountStr(String(convertToYer(remForeign, invoiceCurrency, rate)));
+      return;
+    }
+    const remYer = effectiveRemainingByCurrency.YER;
+    setLastEditedField('yer');
+    setAmountStr(String(remYer));
+    if (paidCurrency !== 'YER') {
+      const rate = validRate > 0 ? validRate : getDefaultRateForCurrency(paidCurrency);
+      setForeignAmountStr(String(convertFromYer(remYer, paidCurrency, rate)));
     }
   };
 
@@ -245,12 +342,13 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       reasonLabel: activeVoucher.reasonLabel || 'سداد حساب',
       paymentDate: activeVoucher.paymentDate || activeVoucher.createdAt,
       remainingDebt: remainingAfterSave,
+      remainingByCurrency: remainingByCurrencyAfterSave,
       invoiceCurrency: activeVoucher.invoiceCurrency,
       paidCurrency: activeVoucher.paidCurrency,
       originalAmount: activeVoucher.originalAmount,
       exchangeRate: activeVoucher.exchangeRate,
     });
-  }, [activeVoucher, shopName, remainingAfterSave]);
+  }, [activeVoucher, shopName, remainingAfterSave, remainingByCurrencyAfterSave]);
 
   const handleCopyText = async () => {
     if (!shareText) return;
@@ -263,6 +361,31 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     }
   };
 
+  const numericYerInput = Number(toAsciiDigits(amountStr));
+  const numericForeignInput = Number(toAsciiDigits(foreignAmountStr));
+
+  const isOverPaying = useMemo(() => {
+    if (activeVoucher) return false;
+    if (invoiceCurrency !== 'YER') {
+      if (remainingForSelectedInvoice <= 0) return false;
+      return (
+        Number.isFinite(numericForeignInput) &&
+        numericForeignInput > remainingForSelectedInvoice + 0.005
+      );
+    }
+    if (remainingForSelectedInvoice <= 0) return false;
+    return (
+      Number.isFinite(numericYerInput) &&
+      numericYerInput > remainingForSelectedInvoice + 0.01
+    );
+  }, [
+    activeVoucher,
+    invoiceCurrency,
+    remainingForSelectedInvoice,
+    numericForeignInput,
+    numericYerInput,
+  ]);
+
   const handleSubmitCreate = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -271,7 +394,21 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       return;
     }
 
-    if (invoiceCurrency !== 'YER' && (!Number.isFinite(activeRateNum) || activeRateNum <= 0)) {
+    if (!hasAnyRemainingDebt) {
+      setErrorMsg('هذا الزبون مسدد بالكامل ولا يوجد عليه رصيد متبقي');
+      return;
+    }
+
+    if (remainingForSelectedInvoice <= 0) {
+      setErrorMsg(
+        `لا يوجد على الزبون رصيد متبقي بعملة (${getCurrencyUnit(
+          invoiceCurrency
+        )}). المتبقي عليه: ${formatCurrencyTotals(effectiveRemainingByCurrency)}`
+      );
+      return;
+    }
+
+    if (conversionCurrency && (!Number.isFinite(activeRateNum) || activeRateNum <= 0)) {
       setErrorMsg('أدخل سعر صرف صحيحاً أكبر من صفر قبل حفظ السند');
       return;
     }
@@ -281,27 +418,46 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       setErrorMsg('أدخل مبلغاً صحيحاً أكبر من صفر');
       return;
     }
-    if (customerRemainingDebt <= 0) {
-      setErrorMsg('هذا الزبون مسدد بالكامل ولا يوجد عليه رصيد متبقي');
-      return;
-    }
-    if (amt > customerRemainingDebt) {
-      setErrorMsg(
-        `المبلغ المدخل (${formatRiyal(amt, 'YER')} ${currencyUnit}) أكبر من المتبقي عليه (${formatRiyal(
-          customerRemainingDebt,
-          'YER'
-        )} ${currencyUnit}) — لا يسمح أن يصبح الرصيد بالسالب`
-      );
-      return;
-    }
 
-    const foreignParsed = Number(toAsciiDigits(foreignAmountStr));
-    const originalForeignAmount =
-      invoiceCurrency !== 'YER'
-        ? Number.isFinite(foreignParsed) && foreignParsed > 0
-          ? foreignParsed
-          : convertFromYer(amt, invoiceCurrency, activeRateNum)
-        : undefined;
+    let originalForeignAmount: number | undefined;
+    if (invoiceCurrency !== 'YER') {
+      const foreignAmt =
+        Number.isFinite(numericForeignInput) && numericForeignInput > 0
+          ? numericForeignInput
+          : convertFromYer(amt, invoiceCurrency, activeRateNum);
+      if (!Number.isFinite(foreignAmt) || foreignAmt <= 0) {
+        setErrorMsg(`أدخل المبلغ بـ (${getCurrencyUnit(invoiceCurrency)}) بشكل صحيح`);
+        return;
+      }
+      if (foreignAmt > remainingForSelectedInvoice + 0.005) {
+        setErrorMsg(
+          `المبلغ المدخل (${formatRiyal(foreignAmt, invoiceCurrency)} ${getCurrencyUnit(
+            invoiceCurrency
+          )}) أكبر من المتبقي عليه (${formatRiyal(
+            remainingForSelectedInvoice,
+            invoiceCurrency
+          )} ${getCurrencyUnit(invoiceCurrency)}) — لا يسمح بالرصيد السالب`
+        );
+        return;
+      }
+      originalForeignAmount = foreignAmt;
+    } else {
+      if (amt > remainingForSelectedInvoice + 0.01) {
+        setErrorMsg(
+          `المبلغ المدخل (${formatRiyal(amt, 'YER')} ${currencyUnit}) أكبر من المتبقي عليه (${formatRiyal(
+            remainingForSelectedInvoice,
+            'YER'
+          )} ${currencyUnit}) — لا يسمح أن يصبح الرصيد بالسالب`
+        );
+        return;
+      }
+      if (paidCurrency !== 'YER') {
+        originalForeignAmount =
+          Number.isFinite(numericForeignInput) && numericForeignInput > 0
+            ? numericForeignInput
+            : convertFromYer(amt, paidCurrency, activeRateNum);
+      }
+    }
 
     const now = new Date();
     const chosenDate = paymentDateInput
@@ -323,9 +479,9 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       reasonLabel: reasonLabel.trim() || 'سداد حساب',
       note: note.trim(),
       invoiceCurrency,
-      paidCurrency: invoiceCurrency === 'YER' ? 'YER' : paidCurrency,
+      paidCurrency: invoiceCurrency === 'YER' ? paidCurrency : paidCurrency,
       originalAmount: originalForeignAmount,
-      exchangeRate: invoiceCurrency === 'YER' ? undefined : activeRateNum,
+      exchangeRate: conversionCurrency ? activeRateNum : undefined,
     });
 
     if (!res.ok || !res.voucher) {
@@ -334,6 +490,20 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     }
 
     setActiveVoucher(res.voucher);
+    if (res.remainingByCurrencyAfter) {
+      setRemainingByCurrencyAfterSave(res.remainingByCurrencyAfter);
+    } else {
+      const nextByCur: CurrencyTotals = { ...effectiveRemainingByCurrency };
+      if (invoiceCurrency !== 'YER' && originalForeignAmount) {
+        nextByCur[invoiceCurrency] = Math.max(
+          0,
+          Math.round((nextByCur[invoiceCurrency] - originalForeignAmount) * 100) / 100
+        );
+      } else {
+        nextByCur.YER = Math.max(0, Math.round((nextByCur.YER - amt) * 100) / 100);
+      }
+      setRemainingByCurrencyAfterSave(nextByCur);
+    }
     setRemainingAfterSave(res.remainingAfter ?? Math.max(0, customerRemainingDebt - amt));
   };
 
@@ -357,14 +527,10 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     setConfirmReverse(false);
   };
 
-  const numericInput = Number(toAsciiDigits(amountStr));
-  const isOverPaying =
-    !activeVoucher &&
-    Number.isFinite(numericInput) &&
-    numericInput > customerRemainingDebt;
+  const activeConversionUnit = conversionCurrency
+    ? getCurrencyUnit(conversionCurrency)
+    : currencyUnit;
 
-  const activeForeignUnit = invoiceCurrency !== 'YER' ? getCurrencyUnit(invoiceCurrency) : currencyUnit;
-  const parsedForeignPreview = Number(toAsciiDigits(foreignAmountStr));
   const activeVoucherForeignCur: CurrencyCode | undefined =
     activeVoucher?.invoiceCurrency && activeVoucher.invoiceCurrency !== 'YER'
       ? activeVoucher.invoiceCurrency
@@ -424,11 +590,13 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               <div className="text-left">
                 <p className="text-slate-500 font-bold">باقي عليه حالياً</p>
                 <p
-                  className={`text-base font-extrabold tabular-nums mt-0.5 ${
-                    customerRemainingDebt > 0 ? 'text-red-600' : 'text-[#1A7F4B]'
+                  className={`text-sm sm:text-base font-extrabold tabular-nums mt-0.5 ${
+                    hasAnyRemainingDebt ? 'text-red-600' : 'text-[#1A7F4B]'
                   }`}
                 >
-                  {formatRiyal(customerRemainingDebt, 'YER')} {currencyUnit}
+                  {hasAnyRemainingDebt
+                    ? formatCurrencyTotals(effectiveRemainingByCurrency, invoiceCurrency)
+                    : 'مسدد (0)'}
                 </p>
                 <p className="text-[11px] font-bold text-slate-500 tabular-nums">
                   رقم السند: #{nextVoucherNumber}
@@ -441,55 +609,93 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                   <ArrowLeftRight className="w-4 h-4 text-[#1A7F4B]" />
-                  <span>عملة الفاتورة ومحول سعر الصرف</span>
+                  <span>عملة الحساب ومحول سعر الصرف</span>
                 </span>
                 <span className="text-[11px] font-bold text-[#1A7F4B]">
                   قابل للتعديل قبل الحفظ
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
-                {CURRENCIES.map((c) => {
-                  const active = invoiceCurrency === c.code;
-                  return (
-                    <button
-                      key={c.code}
-                      type="button"
-                      onClick={() => handleSelectInvoiceCurrency(c.code)}
-                      className={`min-h-[40px] rounded-[11px] text-xs font-extrabold border transition-colors ${
-                        active
-                          ? 'bg-[#1A7F4B] text-white border-[#1A7F4B]'
-                          : 'bg-white text-slate-700 border-slate-200'
-                      }`}
-                    >
-                      {c.buttonLabel}
-                    </button>
-                  );
-                })}
+              <div className="space-y-1">
+                <span className="block text-[11px] font-bold text-slate-600">
+                  الحساب المراد سداده:
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {CURRENCIES.map((c) => {
+                    const active = invoiceCurrency === c.code;
+                    const remVal = effectiveRemainingByCurrency[c.code];
+                    return (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => handleSelectInvoiceCurrency(c.code)}
+                        className={`min-h-[42px] px-1.5 py-1 rounded-[11px] text-xs font-extrabold border transition-colors flex flex-col items-center justify-center ${
+                          active
+                            ? 'bg-[#1A7F4B] text-white border-[#1A7F4B]'
+                            : 'bg-white text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        <span>{c.buttonLabel}</span>
+                        {remVal > 0 && (
+                          <span
+                            className={`text-[10px] font-bold tabular-nums ${
+                              active ? 'text-white/90' : 'text-red-600'
+                            }`}
+                          >
+                            {formatRiyal(remVal, c.code)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              {invoiceCurrency === 'YER' ? (
-                <p className="text-[11px] font-semibold text-slate-600">
-                  اختر &quot;دولار&quot; (الافتراضي 535) أو &quot;سعودي&quot; (الافتراضي 140) إذا كانت الفاتورة بعملة أجنبية والدفع باليمني أو الأجنبي.
-                </p>
-              ) : (
+              {invoiceCurrency === 'YER' && (
+                <div className="space-y-1.5 pt-1">
+                  <span className="block text-[11px] font-extrabold text-slate-700">
+                    العملة المستلمة من الزبون:
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {CURRENCIES.map((c) => {
+                      const active = paidCurrency === c.code;
+                      return (
+                        <button
+                          key={c.code}
+                          type="button"
+                          onClick={() => handleSelectPaidCurrencyForYerInvoice(c.code)}
+                          className={`min-h-[38px] px-2 rounded-[10px] text-[11px] font-extrabold border transition-colors ${
+                            active
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          دفع {c.buttonLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {conversionCurrency && (
                 <div className="space-y-3 pt-1">
                   {/* Editable Exchange Rate */}
                   <div className="bg-white border border-emerald-200 rounded-[12px] p-2.5 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-xs font-extrabold text-slate-800">
-                        سعر الصرف (1 {activeForeignUnit} = ريال يمني)
+                        سعر الصرف (1 {activeConversionUnit} = ريال يمني)
                       </label>
                       <button
                         type="button"
                         onClick={() =>
                           handleExchangeRateChange(
-                            String(getDefaultRateForCurrency(invoiceCurrency))
+                            String(getDefaultRateForCurrency(conversionCurrency))
                           )
                         }
                         className="text-[11px] font-extrabold text-[#1A7F4B]"
                       >
-                        الافتراضي ({getDefaultRateForCurrency(invoiceCurrency)})
+                        الافتراضي ({getDefaultRateForCurrency(conversionCurrency)})
                       </button>
                     </div>
                     <input
@@ -497,47 +703,60 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                       inputMode="decimal"
                       value={exchangeRateStr}
                       onChange={(e) => handleExchangeRateChange(e.target.value)}
-                      placeholder={String(getDefaultRateForCurrency(invoiceCurrency))}
+                      placeholder={String(getDefaultRateForCurrency(conversionCurrency))}
                       className="w-full min-h-[42px] px-3 rounded-[10px] border border-slate-200 bg-slate-50 text-base font-extrabold tabular-nums text-slate-900 focus:outline-none focus:border-[#1A7F4B]"
                     />
                   </div>
 
-                  {/* Paid Currency Mode */}
-                  <div className="space-y-1">
-                    <span className="block text-[11px] font-extrabold text-slate-700">
-                      حالة الدفع المستلم:
-                    </span>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setPaidCurrency('YER')}
-                        className={`min-h-[38px] px-2 rounded-[10px] text-[11px] font-extrabold border transition-colors ${
-                          paidCurrency === 'YER'
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        تم الدفع باليمني
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPaidCurrency(invoiceCurrency)}
-                        className={`min-h-[38px] px-2 rounded-[10px] text-[11px] font-extrabold border transition-colors ${
-                          paidCurrency === invoiceCurrency
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        تم الدفع بـ {activeForeignUnit}
-                      </button>
+                  {/* Paid Currency Mode when Invoice is Foreign */}
+                  {invoiceCurrency !== 'YER' && (
+                    <div className="space-y-1">
+                      <span className="block text-[11px] font-extrabold text-slate-700">
+                        حالة الدفع المستلم:
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPaidCurrency('YER')}
+                          className={`min-h-[38px] px-2 rounded-[10px] text-[11px] font-extrabold border transition-colors ${
+                            paidCurrency === 'YER'
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          تم الدفع باليمني
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaidCurrency(invoiceCurrency)}
+                          className={`min-h-[38px] px-2 rounded-[10px] text-[11px] font-extrabold border transition-colors ${
+                            paidCurrency === invoiceCurrency
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          تم الدفع بـ {activeConversionUnit}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Foreign Amount Input */}
                   <div className="space-y-1">
-                    <label className="block text-xs font-extrabold text-slate-800">
-                      المبلغ بـ ({activeForeignUnit})
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-extrabold text-slate-800">
+                        المبلغ بـ ({activeConversionUnit})
+                      </label>
+                      {invoiceCurrency !== 'YER' && remainingForSelectedInvoice > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleFillFullRemaining}
+                          className="text-[11px] font-extrabold text-[#1A7F4B] px-2 py-0.5 rounded-lg bg-white border border-emerald-200"
+                        >
+                          كامل المتبقي ({formatRiyal(remainingForSelectedInvoice, invoiceCurrency)})
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -548,15 +767,15 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                     />
                   </div>
 
-                  {validRate > 0 && Number.isFinite(numericInput) && numericInput > 0 && (
+                  {validRate > 0 && Number.isFinite(numericYerInput) && numericYerInput > 0 && (
                     <div className="bg-white/90 border border-emerald-200 rounded-[11px] px-3 py-2 text-[11px] font-extrabold text-slate-800 flex items-center justify-between gap-2">
                       <span>
-                        {Number.isFinite(parsedForeignPreview) && parsedForeignPreview > 0
-                          ? `${formatRiyal(parsedForeignPreview, invoiceCurrency)} ${activeForeignUnit}`
+                        {Number.isFinite(numericForeignInput) && numericForeignInput > 0
+                          ? `${formatRiyal(numericForeignInput, conversionCurrency)} ${activeConversionUnit}`
                           : 'المبلغ'}{' '}
                         × {formatRiyal(validRate, 'YER')} ={' '}
                         <span className="text-[#1A7F4B] tabular-nums">
-                          {formatRiyal(numericInput, 'YER')} {currencyUnit}
+                          {formatRiyal(numericYerInput, 'YER')} {currencyUnit}
                         </span>
                       </span>
                       <span className="text-slate-500 shrink-0">يُثبّت عند الحفظ</span>
@@ -571,15 +790,15 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                 <label className="text-sm font-extrabold text-slate-800">
                   {invoiceCurrency === 'YER'
                     ? `المبلغ المدفوع (${currencyUnit}) *`
-                    : `المبلغ المعتمد في السند (${currencyUnit}) *`}
+                    : `المعادل باليمني (${currencyUnit}) *`}
                 </label>
-                {customerRemainingDebt > 0 && (
+                {invoiceCurrency === 'YER' && remainingForSelectedInvoice > 0 && (
                   <button
                     type="button"
                     onClick={handleFillFullRemaining}
                     className="text-xs font-extrabold text-[#1A7F4B] px-2.5 py-1 rounded-lg bg-emerald-50"
                   >
-                    كامل المتبقي ({formatRiyal(customerRemainingDebt, 'YER')})
+                    كامل المتبقي ({formatRiyal(remainingForSelectedInvoice, 'YER')})
                   </button>
                 )}
               </div>
@@ -598,15 +817,21 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               />
             </div>
 
+            {remainingForSelectedInvoice <= 0 && hasAnyRemainingDebt && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-[14px] p-3 text-xs font-extrabold">
+                لا يوجد رصيد متبقي بعملة {getCurrencyUnit(invoiceCurrency)} — اختر العملة التي عليها دين من الأعلى.
+              </div>
+            )}
+
             {(isOverPaying || errorMsg) && (
               <div className="bg-red-50 border border-red-200 text-red-700 rounded-[14px] p-3 flex items-start gap-2 text-xs font-extrabold leading-relaxed">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
                   {errorMsg ||
                     `تنبيه: المبلغ أكبر من المتبقي (${formatRiyal(
-                      customerRemainingDebt,
-                      'YER'
-                    )} ${currencyUnit}) — لا يسمح أن يصبح باقي عليه بالسالب.`}
+                      remainingForSelectedInvoice,
+                      invoiceCurrency
+                    )} ${getCurrencyUnit(invoiceCurrency)}) — لا يسمح أن يصبح باقي عليه بالسالب.`}
                 </span>
               </div>
             )}
@@ -671,7 +896,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
 
             <button
               type="submit"
-              disabled={customerRemainingDebt <= 0 || isOverPaying}
+              disabled={!hasAnyRemainingDebt || remainingForSelectedInvoice <= 0 || isOverPaying}
               className="w-full min-h-[54px] rounded-[16px] bg-[#1A7F4B] text-white font-extrabold text-base shadow-[0_4px_14px_rgba(26,127,75,0.22)] active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed"
             >
               حفظ وتثبيت سند القبض (#{nextVoucherNumber})
@@ -734,7 +959,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               </div>
               {activeVoucherForeignCur &&
                 typeof activeVoucher.originalAmount === 'number' &&
-                activeVoucher.originalAmount > 0 &&
+                activeVoucher.originalAmount !== 0 &&
                 typeof activeVoucher.exchangeRate === 'number' &&
                 activeVoucher.exchangeRate > 0 && (
                   <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-[10px] px-2.5 py-1.5">
@@ -783,10 +1008,17 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                 <span className="text-xs font-bold text-slate-600">المتبقي على الزبون</span>
                 <span
                   className={`font-extrabold tabular-nums ${
-                    remainingAfterSave > 0 ? 'text-red-600' : 'text-[#1A7F4B]'
+                    remainingByCurrencyAfterSave.YER > 0 ||
+                    remainingByCurrencyAfterSave.SAR > 0 ||
+                    remainingByCurrencyAfterSave.USD > 0
+                      ? 'text-red-600'
+                      : 'text-[#1A7F4B]'
                   }`}
                 >
-                  {formatRiyal(remainingAfterSave, 'YER')} {currencyUnit}
+                  {formatCurrencyTotals(
+                    remainingByCurrencyAfterSave,
+                    activeVoucher.invoiceCurrency ?? 'YER'
+                  )}
                 </span>
               </div>
             </div>

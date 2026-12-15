@@ -27,6 +27,8 @@ import {
   formatArabicDate,
   formatArabicFullDate,
   formatArabicTime,
+  formatCurrencyTotals,
+  formatRepairTotal,
   formatRiyal,
   getCurrencyUnit,
   getPaymentMethodLabel,
@@ -275,6 +277,10 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
 
   if (selectedCustomer && selectedLedger && bankStatement) {
     const remainingDebt = selectedLedger.remainingDebt;
+    const hasRemainingDebt = selectedLedger.hasRemainingDebt;
+    const remainingText = formatCurrencyTotals(selectedLedger.remainingByCurrency);
+    const totalDebtText = formatCurrencyTotals(selectedLedger.debtByCurrency);
+    const totalPaidText = formatCurrencyTotals(selectedLedger.paidByCurrency);
     return (
       <div className="space-y-4">
         <button
@@ -302,7 +308,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {remainingDebt === 0 && (
+              {!hasRemainingDebt && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 text-[#1A7F4B] text-xs font-extrabold">
                   <CheckCircle2 className="w-4 h-4" />
                   مسدد
@@ -320,46 +326,46 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-3.5">
               <p className="text-xs font-bold text-slate-500">إجمالي الدين</p>
-              <p className="text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums mt-1">
-                {formatRiyal(selectedLedger.totalDebt)} {currencyUnit}
+              <p className="text-base sm:text-lg font-extrabold text-slate-900 tabular-nums mt-1">
+                {totalDebtText}
               </p>
             </div>
             <div className="rounded-[14px] bg-emerald-50 border border-emerald-200 p-3.5">
               <p className="text-xs font-bold text-[#1A7F4B]">إجمالي المدفوع</p>
-              <p className="text-lg sm:text-xl font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                {formatRiyal(selectedLedger.totalPaid)} {currencyUnit}
+              <p className="text-base sm:text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+                {totalPaidText}
               </p>
             </div>
             <div
               className={`rounded-[14px] p-3.5 border ${
                 isAccountantMode ? 'col-span-2 ' : ''
               }${
-                remainingDebt > 0
+                hasRemainingDebt
                   ? 'bg-red-50 border-red-200'
                   : 'bg-emerald-50 border-emerald-200'
               }`}
             >
               <p
                 className={`text-xs font-bold ${
-                  remainingDebt > 0 ? 'text-red-700' : 'text-[#1A7F4B]'
+                  hasRemainingDebt ? 'text-red-700' : 'text-[#1A7F4B]'
                 }`}
               >
                 باقي عليه
               </p>
               <p
-                className={`text-lg sm:text-xl font-extrabold tabular-nums mt-1 ${
-                  remainingDebt > 0 ? 'text-red-600' : 'text-[#1A7F4B]'
+                className={`text-base sm:text-lg font-extrabold tabular-nums mt-1 ${
+                  hasRemainingDebt ? 'text-red-600' : 'text-[#1A7F4B]'
                 }`}
               >
-                {remainingDebt > 0
-                  ? `${formatRiyal(remainingDebt)} ${currencyUnit}`
+                {hasRemainingDebt
+                  ? remainingText
                   : `0 ${currencyUnit} (مسدد)`}
               </p>
             </div>
             {!isAccountantMode && (
               <div className="rounded-[14px] bg-[#1A7F4B]/10 p-3.5">
                 <p className="text-xs font-bold text-[#1A7F4B]">ربحت منه</p>
-                <p className="text-lg sm:text-xl font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+                <p className="text-base sm:text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
                   {formatRiyal(customerHistory.totalProfitFromCustomer)} {currencyUnit}
                 </p>
               </div>
@@ -369,19 +375,19 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
-              disabled={remainingDebt <= 0}
+              disabled={!hasRemainingDebt}
               onClick={() => openPayModal(selectedCustomer)}
               className="min-h-[52px] rounded-[16px] bg-[#1A7F4B] text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {onCreateVoucher ? (
                 <>
                   <ReceiptText className="w-5 h-5 shrink-0" />
-                  <span>{remainingDebt > 0 ? 'سند قبض جديد' : 'مسدد بالكامل'}</span>
+                  <span>{hasRemainingDebt ? 'سند قبض جديد' : 'مسدد بالكامل'}</span>
                 </>
               ) : (
                 <>
                   <Wallet className="w-5 h-5 shrink-0" />
-                  <span>{remainingDebt > 0 ? 'سدد' : 'مسدد بالكامل'}</span>
+                  <span>{hasRemainingDebt ? 'سدد' : 'مسدد بالكامل'}</span>
                 </>
               )}
             </button>
@@ -390,7 +396,8 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
               href={buildWhatsAppUrl(
                 selectedCustomer.phone,
                 selectedCustomer.name,
-                remainingDebt
+                remainingDebt,
+                remainingText
               )}
               target="_blank"
               rel="noopener noreferrer"
@@ -474,13 +481,13 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold tabular-nums">
                 <span className="text-red-600">
-                  عليه: {formatRiyal(bankStatement.totalDebit)}
+                  عليه: {totalDebtText}
                 </span>
                 <span className="text-[#1A7F4B]">
-                  له: {formatRiyal(bankStatement.totalCredit)}
+                  له: {totalPaidText}
                 </span>
                 <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-900">
-                  الرصيد: {formatRiyal(bankStatement.finalBalance)}
+                  الرصيد: {formatCurrencyTotals(bankStatement.remainingByCurrency)}
                 </span>
                 <a
                   href={buildCustomerStatementWhatsAppUrl(
@@ -546,17 +553,34 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                             )}
                           </td>
                           <td className="py-3 px-3 text-center font-extrabold text-red-600 tabular-nums whitespace-nowrap">
-                            {row.debit > 0 ? formatRiyal(row.debit) : '—'}
+                            {row.debit > 0
+                              ? `${formatRiyal(row.debit, row.currency)} ${getCurrencyUnit(row.currency)}`
+                              : '—'}
                           </td>
                           <td
                             className={`py-3 px-3 text-center font-extrabold tabular-nums whitespace-nowrap ${
                               row.credit < 0 ? 'text-red-600' : 'text-[#1A7F4B]'
                             }`}
                           >
-                            {row.credit !== 0 ? formatRiyal(row.credit) : '—'}
+                            {row.credit !== 0 ? (
+                              <div>
+                                <span>
+                                  {formatRiyal(row.credit, row.currency)}{' '}
+                                  {getCurrencyUnit(row.currency)}
+                                </span>
+                                {row.foreignDisplay && (
+                                  <span className="block text-[10px] font-semibold text-slate-500">
+                                    ({row.foreignDisplay})
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              '—'
+                            )}
                           </td>
                           <td className="py-3 px-3 text-left font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
-                            {formatRiyal(row.runningBalance)}
+                            {formatRiyal(row.runningBalance, row.currency)}{' '}
+                            {getCurrencyUnit(row.currency)}
                           </td>
                         </tr>
                       );
@@ -699,7 +723,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                         </div>
                       </div>
                       <span className="text-sm font-extrabold text-slate-900 tabular-nums shrink-0">
-                        {formatRiyal(r.totalCost)} {currencyUnit}
+                        {formatRepairTotal(r)}
                       </span>
                     </button>
                   );
@@ -716,36 +740,40 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                   ما في مبيعات مسجلة لهذا الزبون بعد
                 </div>
               ) : (
-                customerHistory.custSales.map((s) => (
-                  <div
-                    key={s.id}
-                    className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                        <ShoppingBag className="w-5 h-5" />
+                customerHistory.custSales.map((s) => {
+                  const sCur = s.currency ?? 'YER';
+                  const sUnit = getCurrencyUnit(sCur);
+                  return (
+                    <div
+                      key={s.id}
+                      className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                          <ShoppingBag className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-extrabold text-slate-900 truncate">
+                            {s.itemsSummary || s.manualNote || 'مشتريات'}
+                          </p>
+                          <p className="text-xs text-slate-500 font-semibold">
+                            {formatArabicDate(s.date)} · {getPaymentMethodShort(s.paymentMethod)}
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-extrabold text-slate-900 truncate">
-                          {s.itemsSummary || s.manualNote || 'مشتريات'}
+                      <div className="text-left shrink-0 tabular-nums">
+                        <p className="text-sm font-extrabold text-slate-900">
+                          {formatRiyal(s.totalSelling)} {sUnit}
                         </p>
-                        <p className="text-xs text-slate-500 font-semibold">
-                          {formatArabicDate(s.date)} · {getPaymentMethodShort(s.paymentMethod)}
+                        <p className="text-xs font-bold text-slate-500">
+                          {s.remaining > 0
+                            ? `دفع ${formatRiyal(s.paid)} · آجل ${formatRiyal(s.remaining)} ${sUnit}`
+                            : 'مدفوع بالكامل'}
                         </p>
                       </div>
                     </div>
-                    <div className="text-left shrink-0 tabular-nums">
-                      <p className="text-sm font-extrabold text-slate-900">
-                        {formatRiyal(s.totalSelling)} {currencyUnit}
-                      </p>
-                      <p className="text-xs font-bold text-slate-500">
-                        {s.remaining > 0
-                          ? `دفع ${formatRiyal(s.paid)} · آجل ${formatRiyal(s.remaining)}`
-                          : 'مدفوع بالكامل'}
-                      </p>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -781,6 +809,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
             initialVoucher={voucherModal.voucher ?? null}
             customer={selectedCustomer}
             customerRemainingDebt={remainingDebt}
+            customerRemainingByCurrency={selectedLedger.remainingByCurrency}
             onCreateVoucher={onCreateVoucher}
             onReverseVoucher={onReverseVoucher}
             onClose={() => setVoucherModal(null)}
@@ -813,19 +842,22 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                   <div>
                     <span className="text-slate-500 block">الإجمالي</span>
                     <span className="font-extrabold text-slate-900">
-                      {formatRiyal(previewSale.totalSelling)}
+                      {formatRiyal(previewSale.totalSelling)}{' '}
+                      {getCurrencyUnit(previewSale.currency ?? 'YER')}
                     </span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">المدفوع وقتها</span>
                     <span className="font-extrabold text-[#1A7F4B]">
-                      {formatRiyal(previewSale.paid)}
+                      {formatRiyal(previewSale.paid)}{' '}
+                      {getCurrencyUnit(previewSale.currency ?? 'YER')}
                     </span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">أُضيف للدين</span>
                     <span className="font-extrabold text-red-600">
-                      {formatRiyal(previewSale.remaining)}
+                      {formatRiyal(previewSale.remaining)}{' '}
+                      {getCurrencyUnit(previewSale.currency ?? 'YER')}
                     </span>
                   </div>
                 </div>
@@ -896,10 +928,10 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                 </div>
 
                 <div className="text-left shrink-0">
-                  {ledger.remainingDebt > 0 ? (
+                  {ledger.hasRemainingDebt ? (
                     <>
-                      <p className="text-base font-extrabold text-red-600 tabular-nums">
-                        {formatRiyal(ledger.remainingDebt)} {currencyUnit}
+                      <p className="text-sm sm:text-base font-extrabold text-red-600 tabular-nums">
+                        {formatCurrencyTotals(ledger.remainingByCurrency)}
                       </p>
                       <span className="text-xs font-bold text-red-600/80">باقي عليه</span>
                     </>

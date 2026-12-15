@@ -17,15 +17,13 @@ import {
   Product,
   Sale,
   SaleItem,
-  convertFromYer,
-  convertToYer,
+  formatCurrencyTotals,
   formatRiyal,
   getCurrencyUnit,
-  getDefaultRateForCurrency,
-  getSavedExchangeRates,
   isWalletPayment,
 } from '../types';
 import { CurrencyRatePicker } from '../components/CurrencyRatePicker';
+import { CustomerDebtSummary } from '../lib/debtLedger';
 import { makeSafeId } from '../services/shopStore';
 import { toAsciiDigits } from '../lib/smartPurchaseParser';
 
@@ -33,6 +31,7 @@ interface NewSaleScreenProps {
   isAccountantMode?: boolean;
   products: Product[];
   customers: Customer[];
+  debtLedgers?: Map<string, CustomerDebtSummary>;
   onSaveSale: (sale: Sale) => void;
   onAddCustomer: (name: string, phone: string) => Customer;
 }
@@ -43,10 +42,10 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
   isAccountantMode = false,
   products,
   customers,
+  debtLedgers,
   onSaveSale,
   onAddCustomer,
 }) => {
-  const currencyUnit = getCurrencyUnit();
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('cash_anon');
   const [showNewCustomerForm, setShowNewCustomerForm] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('');
@@ -63,9 +62,6 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
   const [isPaidEdited, setIsPaidEdited] = useState(false);
 
   const [saleCurrency, setSaleCurrency] = useState<CurrencyCode>('YER');
-  const [saleRateStr, setSaleRateStr] = useState<string>(() =>
-    String(getSavedExchangeRates().USD)
-  );
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [transferNote, setTransferNote] = useState('');
@@ -102,68 +98,27 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     [items]
   );
 
-  const activeSaleRate =
-    saleCurrency === 'YER'
-      ? 1
-      : Math.max(
-          0.01,
-          Number(toAsciiDigits(saleRateStr)) || getDefaultRateForCurrency(saleCurrency)
-        );
-
-  const defaultSellingInCurrency =
-    saleCurrency === 'YER'
-      ? computedTotalSelling
-      : convertFromYer(computedTotalSelling, saleCurrency, activeSaleRate);
-
-  const rawSellingInCurrency = isSellingEdited
+  const effectiveSelling = isSellingEdited
     ? Math.max(0, Number(toAsciiDigits(customSellingStr)) || 0)
-    : defaultSellingInCurrency;
+    : computedTotalSelling;
 
-  const rawPaidInCurrency = isPaidEdited
+  const effectivePaid = isPaidEdited
     ? Math.max(0, Number(toAsciiDigits(paidStr)) || 0)
-    : rawSellingInCurrency;
-
-  const effectiveSelling =
-    saleCurrency === 'YER'
-      ? rawSellingInCurrency
-      : Math.round(convertToYer(rawSellingInCurrency, saleCurrency, activeSaleRate));
-
-  const effectivePaid =
-    saleCurrency === 'YER'
-      ? rawPaidInCurrency
-      : Math.round(convertToYer(rawPaidInCurrency, saleCurrency, activeSaleRate));
+    : effectiveSelling;
 
   const remaining = Math.max(0, effectiveSelling - effectivePaid);
   const profit = effectiveSelling - computedTotalCost;
   const isFullDebt = effectiveSelling > 0 && effectivePaid === 0;
-
-  const handleSaleCurrencyChange = (nextCurrency: CurrencyCode) => {
-    const nextRate = getDefaultRateForCurrency(nextCurrency);
-    if (isSellingEdited) {
-      const convertedSell =
-        nextCurrency === 'YER'
-          ? Math.round(effectiveSelling)
-          : convertFromYer(effectiveSelling, nextCurrency, nextRate);
-      setCustomSellingStr(String(convertedSell));
-    }
-    if (isPaidEdited) {
-      const convertedPaid =
-        nextCurrency === 'YER'
-          ? Math.round(effectivePaid)
-          : convertFromYer(effectivePaid, nextCurrency, nextRate);
-      setPaidStr(String(convertedPaid));
-    }
-    setSaleCurrency(nextCurrency);
-    if (nextCurrency !== 'YER') {
-      setSaleRateStr(String(nextRate));
-    }
-  };
+  const saleUnit = getCurrencyUnit(saleCurrency);
 
   const addProductToCart = (product: Product) => {
     setErrorMessage(null);
     setSuccessMessage(null);
     const unitCost = product.costPrice ?? 0;
     const unitSell = product.sellingPrice ?? 0;
+    if (items.length === 0 && product.priceCurrency) {
+      setSaleCurrency(product.priceCurrency);
+    }
 
     setItems((prev) => {
       const existing = prev.find((i) => i.productId === product.id);
@@ -264,15 +219,6 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
       .map((i) => `${i.name} (${i.quantity} ${i.unit})`)
       .join('، ');
 
-    const currencyNote =
-      saleCurrency !== 'YER'
-        ? `[${formatRiyal(rawSellingInCurrency, saleCurrency)} ${getCurrencyUnit(saleCurrency)} × ${formatRiyal(
-            activeSaleRate,
-            'YER'
-          )}]`
-        : '';
-    const combinedNote = [manualNote.trim(), currencyNote].filter(Boolean).join(' ');
-
     const newSale: Sale = {
       id: makeSafeId('sale'),
       customerId: selectedCustomer ? selectedCustomer.id : null,
@@ -284,10 +230,11 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
       remaining,
       paymentMethod,
       transferNote: transferNote.trim(),
-      manualNote: combinedNote,
-      itemsSummary: itemsSummary || combinedNote || 'بيع قطعة غيار',
+      manualNote: manualNote.trim(),
+      itemsSummary: itemsSummary || manualNote.trim() || 'بيع قطعة غيار',
       itemsList: items,
       department: 'direct_parts',
+      currency: saleCurrency,
       date: new Date().toISOString(),
       isDebt: remaining > 0,
       updatedAt: new Date().toISOString(),
@@ -297,7 +244,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     setSuccessMessage(
       isAccountantMode
         ? 'تم تسجيل البيع بنجاح'
-        : `تم تسجيل البيع، ربحك ${formatRiyal(profit)} ${currencyUnit}`
+        : `تم تسجيل البيع، ربحك ${formatRiyal(profit, saleCurrency)} ${saleUnit}`
     );
     setItems([]);
     setManualNote('');
@@ -328,13 +275,27 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
       return;
     }
 
-    if (selectedCustomer && selectedCustomer.totalDebt > 0 && remaining > 0) {
+    const selectedLedger = selectedCustomer ? debtLedgers?.get(selectedCustomer.id) : undefined;
+    const customerHasOldDebt = selectedLedger
+      ? selectedLedger.hasRemainingDebt
+      : Boolean(selectedCustomer && selectedCustomer.totalDebt > 0);
+
+    if (selectedCustomer && customerHasOldDebt && remaining > 0) {
       setDebtWarningModal(true);
       return;
     }
 
     commitSale();
   };
+
+  const selectedDebtText = selectedCustomer
+    ? (() => {
+        const l = debtLedgers?.get(selectedCustomer.id);
+        return l
+          ? formatCurrencyTotals(l.remainingByCurrency)
+          : `${formatRiyal(selectedCustomer.totalDebt)} ${getCurrencyUnit('YER')}`;
+      })()
+    : '';
 
   return (
     <div className="space-y-4">
@@ -375,13 +336,20 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
           className="w-full min-h-[50px] px-4 rounded-[16px] border border-slate-200 bg-slate-50 text-base font-bold text-slate-900 focus:outline-none focus:border-[#1A7F4B]"
         >
           <option value="cash_anon">زبون نقدي - بدون اسم</option>
-          {activeCustomers.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-              {c.totalDebt > 0 ? ` (باقي عليه ${formatRiyal(c.totalDebt)} ${currencyUnit})` : ''}
-              {c.isBlocked ? ' [نقد فقط]' : ''}
-            </option>
-          ))}
+          {activeCustomers.map((c) => {
+            const l = debtLedgers?.get(c.id);
+            const hasDebt = l ? l.hasRemainingDebt : c.totalDebt > 0;
+            const debtLabel = l
+              ? formatCurrencyTotals(l.remainingByCurrency)
+              : `${formatRiyal(c.totalDebt)} ${getCurrencyUnit('YER')}`;
+            return (
+              <option key={c.id} value={c.id}>
+                {c.name}
+                {hasDebt ? ` (باقي عليه ${debtLabel})` : ''}
+                {c.isBlocked ? ' [نقد فقط]' : ''}
+              </option>
+            );
+          })}
         </select>
 
         {selectedCustomer?.isBlocked && (
@@ -449,27 +417,31 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
 
         {searchMatches.length > 0 && (
           <div className="divide-y divide-slate-100 border border-slate-200 rounded-[14px] overflow-hidden">
-            {searchMatches.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => addProductToCart(p)}
-                className="w-full min-h-[52px] px-4 py-2.5 bg-white hover:bg-slate-50 flex items-center justify-between text-right gap-2"
-              >
-                <div className="min-w-0">
-                  <span className="font-extrabold text-slate-900">{p.name}</span>
-                  <span className="text-xs text-slate-500 mr-2">({p.unit})</span>
-                  {p.stock !== null && (
-                    <span className="text-[11px] font-bold text-slate-500 mr-2 tabular-nums">
-                      · المتوفر: {p.stock}
-                    </span>
-                  )}
-                </div>
-                <span className="text-sm font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
-                  {p.sellingPrice !== null ? `${formatRiyal(p.sellingPrice)} ${currencyUnit}` : 'بدون سعر'}
-                </span>
-              </button>
-            ))}
+            {searchMatches.map((p) => {
+              const pCur = p.priceCurrency ?? 'YER';
+              const pUnit = getCurrencyUnit(pCur);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => addProductToCart(p)}
+                  className="w-full min-h-[52px] px-4 py-2.5 bg-white hover:bg-slate-50 flex items-center justify-between text-right gap-2"
+                >
+                  <div className="min-w-0">
+                    <span className="font-extrabold text-slate-900">{p.name}</span>
+                    <span className="text-xs text-slate-500 mr-2">({p.unit})</span>
+                    {p.stock !== null && (
+                      <span className="text-[11px] font-bold text-slate-500 mr-2 tabular-nums">
+                        · المتوفر: {p.stock}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-sm font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
+                    {p.sellingPrice !== null ? `${formatRiyal(p.sellingPrice, pCur)} ${pUnit}` : 'بدون سعر'}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -496,21 +468,21 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
                     </p>
                     <p className="text-xs text-slate-500 font-semibold tabular-nums">
                       {!isAccountantMode && (
-                        <>التكلفة: {formatRiyal(item.costPrice)} · </>
+                        <>التكلفة: {formatRiyal(item.costPrice, saleCurrency)} · </>
                       )}
-                      البيع: {formatRiyal(item.sellingPrice)}
+                      البيع: {formatRiyal(item.sellingPrice, saleCurrency)}
                       {!isAccountantMode && (
                         <>
                           {' · '}الربح:{' '}
                           <span className={item.profit >= 0 ? 'text-[#1A7F4B]' : 'text-red-600'}>
-                            {formatRiyal(item.profit)}
+                            {formatRiyal(item.profit, saleCurrency)}
                           </span>
                         </>
                       )}
                     </p>
                   </div>
                   <p className="text-base font-extrabold text-slate-900 tabular-nums">
-                    {formatRiyal(item.totalSelling)} {currencyUnit}
+                    {formatRiyal(item.totalSelling, saleCurrency)} {saleUnit}
                   </p>
                 </div>
 
@@ -558,9 +530,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
         <div className="bg-slate-50 border border-slate-200 rounded-[14px] p-3">
           <CurrencyRatePicker
             currency={saleCurrency}
-            onCurrencyChange={handleSaleCurrencyChange}
-            exchangeRateStr={saleRateStr}
-            onExchangeRateChange={setSaleRateStr}
+            onCurrencyChange={setSaleCurrency}
             label="عملة مبلغ البيع"
             compact
           />
@@ -569,13 +539,13 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <label className="block text-sm font-extrabold text-slate-800">
-              بكم بعت؟ ({getCurrencyUnit(saleCurrency)})
+              بكم بعت؟ ({saleUnit})
             </label>
             <input
               type="number"
               inputMode="decimal"
               step="any"
-              value={isSellingEdited ? customSellingStr : defaultSellingInCurrency || ''}
+              value={isSellingEdited ? customSellingStr : computedTotalSelling || ''}
               onChange={(e) => {
                 setIsSellingEdited(true);
                 setCustomSellingStr(e.target.value);
@@ -583,24 +553,19 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
               placeholder="0"
               className="w-full min-h-[54px] px-4 rounded-[16px] border border-slate-200 bg-slate-50 text-2xl font-extrabold text-slate-900 tabular-nums focus:outline-none focus:border-[#1A7F4B]"
             />
-            {saleCurrency !== 'YER' && effectiveSelling > 0 && (
-              <p className="text-xs font-bold text-[#1A7F4B] tabular-nums">
-                المعادل باليمني: {formatRiyal(effectiveSelling)} {currencyUnit}
-              </p>
-            )}
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <label className="text-sm font-extrabold text-slate-800">
-                كم دفع؟ ({getCurrencyUnit(saleCurrency)})
+                كم دفع؟ ({saleUnit})
               </label>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
                     setIsPaidEdited(true);
-                    setPaidStr(String(rawSellingInCurrency));
+                    setPaidStr(String(effectiveSelling));
                   }}
                   className="text-xs font-extrabold text-[#1A7F4B] px-2 py-1 rounded-lg bg-[#1A7F4B]/10"
                 >
@@ -622,7 +587,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
               type="number"
               inputMode="decimal"
               step="any"
-              value={isPaidEdited ? paidStr : rawSellingInCurrency || ''}
+              value={isPaidEdited ? paidStr : effectiveSelling || ''}
               onChange={(e) => {
                 setIsPaidEdited(true);
                 setPaidStr(e.target.value);
@@ -630,11 +595,6 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
               placeholder="0"
               className="w-full min-h-[54px] px-4 rounded-[16px] border border-slate-200 bg-slate-50 text-2xl font-extrabold text-slate-900 tabular-nums focus:outline-none focus:border-[#1A7F4B]"
             />
-            {saleCurrency !== 'YER' && effectivePaid > 0 && (
-              <p className="text-xs font-bold text-slate-600 tabular-nums">
-                المدفوع باليمني: {formatRiyal(effectivePaid)} {currencyUnit}
-              </p>
-            )}
           </div>
         </div>
 
@@ -684,7 +644,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
                 remaining > 0 ? 'text-red-600' : 'text-[#1A7F4B]'
               }`}
             >
-              {formatRiyal(remaining)} {currencyUnit}
+              {formatRiyal(remaining, saleCurrency)} {saleUnit}
             </p>
             {isFullDebt && (
               <span className="text-xs font-extrabold text-red-600">دين كامل</span>
@@ -699,7 +659,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
                   profit >= 0 ? 'text-[#1A7F4B]' : 'text-red-600'
                 }`}
               >
-                {formatRiyal(profit)} {currencyUnit}
+                {formatRiyal(profit, saleCurrency)} {saleUnit}
               </p>
             </div>
           )}
@@ -724,7 +684,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
             <p className="text-base font-bold text-slate-700 leading-relaxed">
               تنبيه: هذا الزبون عليه{' '}
               <span className="text-red-600 font-extrabold">
-                {formatRiyal(selectedCustomer.totalDebt)} {currencyUnit}
+                {selectedDebtText}
               </span>{' '}
               قديم، هل تريد تعطيه دين جديد؟
             </p>

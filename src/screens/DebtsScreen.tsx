@@ -10,6 +10,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import {
+  CurrencyTotals,
   Customer,
   Payment,
   PaymentMethod,
@@ -18,8 +19,11 @@ import {
   Sale,
   buildWhatsAppUrl,
   daysSince,
+  emptyCurrencyTotals,
   formatArabicDate,
   formatArabicTime,
+  formatCurrencyTotals,
+  formatRepairTotal,
   formatRiyal,
   getCurrencyUnit,
   getPaymentMethodLabel,
@@ -27,8 +31,14 @@ import {
 } from '../types';
 import { PaymentSheet, RecordPaymentResult } from './CustomersScreen';
 import { computeCustomerDebtSummary, CustomerDebtSummary } from '../lib/debtLedger';
+import {
+  CreateVoucherInput,
+  CreateVoucherResult,
+  ReceiptVoucherModal,
+} from '../components/ReceiptVoucherModal';
 
 interface DebtsScreenProps {
+  shopName?: string;
   isAccountantMode?: boolean;
   customers: Customer[];
   sales: Sale[];
@@ -36,12 +46,19 @@ interface DebtsScreenProps {
   repairs?: RepairOrder[];
   receiptVouchers?: ReceiptVoucher[];
   debtLedgers?: Map<string, CustomerDebtSummary>;
+  nextVoucherNumber?: number;
   onRecordPayment: (
     customerId: string,
     amount: number,
     method: PaymentMethod,
     note: string
   ) => RecordPaymentResult | void;
+  onCreateVoucher?: (input: CreateVoucherInput) => CreateVoucherResult;
+  onReverseVoucher?: (voucherId: string) => {
+    ok: boolean;
+    error?: string;
+    reversalVoucher?: ReceiptVoucher;
+  };
   onForgiveDebt: (customerId: string) => void;
   onArchiveCustomer: (customerId: string) => void;
   onToggleBlockCustomer: (customerId: string) => void;
@@ -50,6 +67,7 @@ interface DebtsScreenProps {
 type DebtFilter = 'all' | 'late' | 'cash' | 'wallet' | 'settled';
 
 export const DebtsScreen: React.FC<DebtsScreenProps> = ({
+  shopName = 'ورشة الإصلاح',
   isAccountantMode = false,
   customers,
   sales,
@@ -57,7 +75,10 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
   repairs = [],
   receiptVouchers = [],
   debtLedgers,
+  nextVoucherNumber = 101,
   onRecordPayment,
+  onCreateVoucher,
+  onReverseVoucher,
   onForgiveDebt,
   onArchiveCustomer,
   onToggleBlockCustomer,
@@ -65,6 +86,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
   const currencyUnit = getCurrencyUnit();
   const [filter, setFilter] = useState<DebtFilter>('all');
   const [payTarget, setPayTarget] = useState<Customer | null>(null);
+  const [voucherTarget, setVoucherTarget] = useState<Customer | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
   const [payNote, setPayNote] = useState('');
@@ -79,7 +101,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
 
   const debtors = useMemo(() => {
     return customers
-      .filter((c) => !c.isArchived && getLedger(c).remainingDebt > 0)
+      .filter((c) => !c.isArchived && getLedger(c).hasRemainingDebt)
       .sort((a, b) => getLedger(b).remainingDebt - getLedger(a).remainingDebt);
   }, [customers, debtLedgers, sales, payments, repairs, receiptVouchers]);
 
@@ -88,7 +110,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
       .filter((c) => {
         if (c.isArchived) return false;
         const ledger = getLedger(c);
-        return ledger.remainingDebt === 0 && ledger.hasDebtHistory;
+        return !ledger.hasRemainingDebt && ledger.hasDebtHistory;
       })
       .sort((a, b) => {
         const da = getLedger(a).lastActivityDate;
@@ -98,6 +120,13 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
   }, [customers, debtLedgers, sales, payments, repairs, receiptVouchers]);
 
   const totals = useMemo(() => {
+    const totalDebtByCurrency: CurrencyTotals = emptyCurrencyTotals();
+    for (const c of debtors) {
+      const rem = getLedger(c).remainingByCurrency;
+      totalDebtByCurrency.YER += rem.YER;
+      totalDebtByCurrency.SAR += rem.SAR;
+      totalDebtByCurrency.USD += rem.USD;
+    }
     const totalDebtSum = debtors.reduce((sum, c) => sum + getLedger(c).remainingDebt, 0);
     // Estimate expected profit locked in current debts from each debtor's sales & repair profit ratio
     let expectedProfitFromDebts = 0;
@@ -120,7 +149,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
       const ratio = sumSell > 0 ? sumProfit / sumSell : 0;
       expectedProfitFromDebts += remainingDebt * ratio;
     }
-    return { totalDebtSum, expectedProfitFromDebts };
+    return { totalDebtSum, totalDebtByCurrency, expectedProfitFromDebts };
   }, [debtors, debtLedgers, sales, payments, repairs, receiptVouchers]);
 
   const filteredDebtors = useMemo(() => {
@@ -142,6 +171,10 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
   }, [debtors, filter, sales, debtLedgers, payments]);
 
   const openPay = (c: Customer) => {
+    if (onCreateVoucher && onReverseVoucher) {
+      setVoucherTarget(c);
+      return;
+    }
     const remainingDebt = getLedger(c).remainingDebt;
     setPayTarget({ ...c, totalDebt: remainingDebt });
     setPayAmount(remainingDebt > 0 ? String(remainingDebt) : '');
@@ -185,8 +218,8 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
       <div className={`grid grid-cols-1 ${isAccountantMode ? '' : 'sm:grid-cols-2'} gap-3`}>
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <p className="text-xs font-bold text-slate-500">إجمالي الديون عليك</p>
-          <p className="text-2xl font-extrabold text-red-600 tabular-nums mt-1">
-            {formatRiyal(totals.totalDebtSum)} <span className="text-sm font-bold">{currencyUnit}</span>
+          <p className="text-lg sm:text-xl font-extrabold text-red-600 tabular-nums mt-1">
+            {formatCurrencyTotals(totals.totalDebtByCurrency)}
           </p>
         </div>
 
@@ -283,13 +316,13 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                     <div className="bg-slate-50 rounded-xl p-2">
                       <p className="text-[11px] font-bold text-slate-500">إجمالي الدين</p>
                       <p className="text-xs sm:text-sm font-extrabold text-slate-900 tabular-nums mt-0.5">
-                        {formatRiyal(ledger.totalDebt)} {currencyUnit}
+                        {formatCurrencyTotals(ledger.debtByCurrency)}
                       </p>
                     </div>
                     <div className="bg-emerald-50 rounded-xl p-2">
                       <p className="text-[11px] font-bold text-[#1A7F4B]">إجمالي المدفوع</p>
                       <p className="text-xs sm:text-sm font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
-                        {formatRiyal(ledger.totalPaid)} {currencyUnit}
+                        {formatCurrencyTotals(ledger.paidByCurrency)}
                       </p>
                     </div>
                     <div className="bg-emerald-50 rounded-xl p-2">
@@ -389,28 +422,31 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                                 </p>
                               </div>
                               <span className="font-extrabold text-slate-700 tabular-nums shrink-0">
-                                {formatRiyal(r.totalCost)} {currencyUnit}
+                                {formatRepairTotal(r)}
                               </span>
                             </div>
                           ))}
-                          {custSales.map((s) => (
-                            <div
-                              key={s.id}
-                              className="bg-slate-50 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                            >
-                              <div className="min-w-0">
-                                <p className="font-bold text-slate-800 truncate">
-                                  {s.itemsSummary || s.manualNote || 'مبيعات آجل'}
-                                </p>
-                                <p className="text-[11px] text-slate-500 font-semibold">
-                                  {formatArabicDate(s.date)}
-                                </p>
+                          {custSales.map((s) => {
+                            const sCur = s.currency ?? 'YER';
+                            return (
+                              <div
+                                key={s.id}
+                                className="bg-slate-50 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-bold text-slate-800 truncate">
+                                    {s.itemsSummary || s.manualNote || 'مبيعات آجل'}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 font-semibold">
+                                    {formatArabicDate(s.date)}
+                                  </p>
+                                </div>
+                                <span className="font-extrabold text-slate-700 tabular-nums shrink-0">
+                                  {formatRiyal(s.remaining, sCur)} {getCurrencyUnit(sCur)}
+                                </span>
                               </div>
-                              <span className="font-extrabold text-slate-700 tabular-nums shrink-0">
-                                {formatRiyal(s.remaining)} {currencyUnit}
-                              </span>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -459,24 +495,24 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                   </div>
 
                   <div className="text-left shrink-0">
-                    <p className="text-xl font-extrabold text-red-600 tabular-nums">
-                      {formatRiyal(remainingDebt)} {currencyUnit}
+                    <p className="text-base sm:text-lg font-extrabold text-red-600 tabular-nums">
+                      {formatCurrencyTotals(ledger.remainingByCurrency)}
                     </p>
                     <span className="text-xs font-bold text-slate-500">باقي عليه</span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-xl p-2.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1">
                     <span className="text-slate-500 font-bold">إجمالي الدين:</span>
                     <span className="font-extrabold text-slate-900 tabular-nums">
-                      {formatRiyal(ledger.totalDebt)} {currencyUnit}
+                      {formatCurrencyTotals(ledger.debtByCurrency)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1">
                     <span className="text-[#1A7F4B] font-bold">المدفوع:</span>
                     <span className="font-extrabold text-[#1A7F4B] tabular-nums">
-                      {formatRiyal(ledger.totalPaid)} {currencyUnit}
+                      {formatCurrencyTotals(ledger.paidByCurrency)}
                     </span>
                   </div>
                 </div>
@@ -488,11 +524,16 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                     className="min-h-[50px] rounded-[16px] bg-[#1A7F4B] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 active:scale-[0.98]"
                   >
                     <Wallet className="w-4 h-4" />
-                    <span>سدد</span>
+                    <span>{onCreateVoucher ? 'سند قبض / سداد' : 'سدد'}</span>
                   </button>
 
                   <a
-                    href={buildWhatsAppUrl(customer.phone, customer.name, remainingDebt)}
+                    href={buildWhatsAppUrl(
+                      customer.phone,
+                      customer.name,
+                      remainingDebt,
+                      formatCurrencyTotals(ledger.remainingByCurrency)
+                    )}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="min-h-[50px] rounded-[16px] bg-emerald-50 text-[#1A7F4B] font-extrabold text-sm flex items-center justify-center gap-1.5 active:scale-[0.98]"
@@ -562,13 +603,27 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
         />
       )}
 
+      {voucherTarget && onCreateVoucher && onReverseVoucher && (
+        <ReceiptVoucherModal
+          mode="create"
+          shopName={shopName}
+          nextVoucherNumber={nextVoucherNumber}
+          customer={voucherTarget}
+          customerRemainingDebt={getLedger(voucherTarget).remainingDebt}
+          customerRemainingByCurrency={getLedger(voucherTarget).remainingByCurrency}
+          onCreateVoucher={onCreateVoucher}
+          onReverseVoucher={onReverseVoucher}
+          onClose={() => setVoucherTarget(null)}
+        />
+      )}
+
       {forgiveTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-[16px] p-6 max-w-sm w-full space-y-4">
             <h3 className="text-lg font-extrabold text-slate-900">مسامحة الدين</h3>
             <p className="text-base font-bold text-slate-700 leading-relaxed">
               هل تريد تصفير دين <span className="text-[#1A7F4B]">{forgiveTarget.name}</span> (
-              {formatRiyal(forgiveTarget.totalDebt)} {currencyUnit}) وتسجيله &quot;سامحته لوجه الله&quot;؟
+              {formatCurrencyTotals(getLedger(forgiveTarget).remainingByCurrency)}) وتسجيله &quot;سامحته لوجه الله&quot;؟
             </p>
             <div className="grid grid-cols-2 gap-3">
               <button

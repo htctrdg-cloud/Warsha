@@ -19,6 +19,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  CurrencyTotals,
   Customer,
   Payment,
   Product,
@@ -26,9 +27,11 @@ import {
   RepairOrder,
   Sale,
   daysSince,
+  emptyCurrencyTotals,
   formatArabicDate,
   formatArabicFullDate,
   formatArabicTime,
+  formatCurrencyTotals,
   formatRiyal,
   getCurrencyUnit,
   getPaymentMethodShort,
@@ -42,6 +45,7 @@ import {
   toAsciiDigits,
 } from '../lib/smartPurchaseParser';
 import { OpenDayContext } from '../lib/dayClosing';
+import { CustomerDebtSummary } from '../lib/debtLedger';
 
 export interface SavePurchasePayload {
   amount: number;
@@ -61,6 +65,7 @@ interface HomeScreenProps {
   closedDaysCount: number;
   openRepairsCount?: number;
   repairs?: RepairOrder[];
+  debtLedgers?: Map<string, CustomerDebtSummary>;
   onGoNewSale: () => void;
   onGoRepairs: () => void;
   onGoDebts: () => void;
@@ -87,6 +92,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   closedDaysCount,
   openRepairsCount = 0,
   repairs = [],
+  debtLedgers,
   onGoNewSale,
   onGoRepairs,
   onGoDebts,
@@ -159,7 +165,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const receivedOneCash = sumMethodOpen('onecash');
     const receivedKuraimi = sumMethodOpen('kuraimi');
 
-    const debtors = customers.filter((c) => !c.isArchived && c.totalDebt > 0);
+    const totalDebtByCurrency: CurrencyTotals = emptyCurrencyTotals();
+    const debtors = customers.filter((c) => {
+      if (c.isArchived) return false;
+      const l = debtLedgers?.get(c.id);
+      return l ? l.hasRemainingDebt : c.totalDebt > 0;
+    });
+    for (const c of debtors) {
+      const l = debtLedgers?.get(c.id);
+      if (l) {
+        totalDebtByCurrency.YER += l.remainingByCurrency.YER;
+        totalDebtByCurrency.SAR += l.remainingByCurrency.SAR;
+        totalDebtByCurrency.USD += l.remainingByCurrency.USD;
+      } else {
+        totalDebtByCurrency.YER += c.totalDebt;
+      }
+    }
     const totalDebt = debtors.reduce((sum, c) => sum + c.totalDebt, 0);
     const lateDebtors = debtors.filter((c) => daysSince(c.lastPaymentDate) >= 7);
 
@@ -176,13 +197,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       receivedOneCash,
       receivedKuraimi,
       totalDebt,
+      totalDebtByCurrency,
       debtorsCount: debtors.length,
       lateDebtors,
       purchasedToday,
       underRepairCount,
       readyRepairCount,
     };
-  }, [sales, customers, openDayContext, repairs]);
+  }, [sales, customers, debtLedgers, openDayContext, repairs]);
 
   const filteredSales = useMemo(() => {
     const sorted = [...openDayContext.openSales].sort(
@@ -426,8 +448,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         >
           <span className="text-xs sm:text-sm font-bold text-slate-500">ديون</span>
           <div className="mt-2">
-            <span className="text-lg sm:text-2xl font-extrabold text-red-600 tabular-nums block truncate">
-              {formatRiyal(stats.totalDebt)}
+            <span className="text-base sm:text-xl font-extrabold text-red-600 tabular-nums block leading-snug">
+              {formatCurrencyTotals(stats.totalDebtByCurrency)}
             </span>
             <span className="text-[11px] text-red-600/80 font-bold">
               {stats.debtorsCount} زبائن
@@ -607,8 +629,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <p className="text-xs font-bold text-slate-500">باقي ديون على الزبائن</p>
-          <p className="text-lg font-extrabold text-red-600 tabular-nums mt-1">
-            {formatRiyal(stats.totalDebt)} <span className="text-xs font-semibold text-red-600/80">{currencyUnit}</span>
+          <p className="text-base sm:text-lg font-extrabold text-red-600 tabular-nums mt-1">
+            {formatCurrencyTotals(stats.totalDebtByCurrency)}
           </p>
         </div>
 
@@ -742,20 +764,28 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </div>
 
                   <div className="text-left shrink-0">
-                    <p className="text-base font-extrabold text-slate-900 tabular-nums">
-                      {formatRiyal(sale.totalSelling)} {currencyUnit}
-                    </p>
-                    {sale.remaining > 0 ? (
-                      <p className="text-xs font-bold text-red-600 tabular-nums">
-                        باقي عليه {formatRiyal(sale.remaining)}
-                      </p>
-                    ) : !isAccountantMode ? (
-                      <p className="text-xs font-bold text-[#1A7F4B] tabular-nums">
-                        ربحت {formatRiyal(sale.totalProfit)}
-                      </p>
-                    ) : (
-                      <p className="text-xs font-bold text-[#1A7F4B]">مدفوع</p>
-                    )}
+                    {(() => {
+                      const sCur = sale.currency ?? 'YER';
+                      const sUnit = getCurrencyUnit(sCur);
+                      return (
+                        <>
+                          <p className="text-base font-extrabold text-slate-900 tabular-nums">
+                            {formatRiyal(sale.totalSelling, sCur)} {sUnit}
+                          </p>
+                          {sale.remaining > 0 ? (
+                            <p className="text-xs font-bold text-red-600 tabular-nums">
+                              باقي عليه {formatRiyal(sale.remaining, sCur)}
+                            </p>
+                          ) : !isAccountantMode ? (
+                            <p className="text-xs font-bold text-[#1A7F4B] tabular-nums">
+                              ربحت {formatRiyal(sale.totalProfit, sCur)}
+                            </p>
+                          ) : (
+                            <p className="text-xs font-bold text-[#1A7F4B]">مدفوع</p>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
               );

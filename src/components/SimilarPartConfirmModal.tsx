@@ -11,12 +11,8 @@ import {
 import {
   CurrencyCode,
   Product,
-  convertFromYer,
-  convertToYer,
   formatRiyal,
   getCurrencyUnit,
-  getDefaultRateForCurrency,
-  getSavedExchangeRates,
 } from '../types';
 import { CurrencyRatePicker } from './CurrencyRatePicker';
 import { findProductMatches, normalizeArabicText, toAsciiDigits } from '../lib/smartPurchaseParser';
@@ -79,7 +75,6 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
   onConfirmPart,
   onClose,
 }) => {
-  const currencyUnit = getCurrencyUnit();
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<'spare_part' | 'all'>('spare_part');
   const [groupFilter, setGroupFilter] = useState<string>('الكل');
@@ -91,9 +86,6 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
 
   const [priceStr, setPriceStr] = useState('');
   const [priceCurrency, setPriceCurrency] = useState<CurrencyCode>('YER');
-  const [exchangeRateStr, setExchangeRateStr] = useState<string>(() =>
-    String(getSavedExchangeRates().USD)
-  );
   const [qtyStr, setQtyStr] = useState('1');
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -105,9 +97,6 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
   const [newCost, setNewCost] = useState('');
   const [newSell, setNewSell] = useState('');
   const [newPartCurrency, setNewPartCurrency] = useState<CurrencyCode>('YER');
-  const [newPartRateStr, setNewPartRateStr] = useState<string>(() =>
-    String(getSavedExchangeRates().USD)
-  );
 
   const scopedProducts = useMemo(() => {
     const base =
@@ -147,57 +136,21 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
 
   const enterPriceStage = (
     product: Product,
-    presetCurrency: CurrencyCode = 'YER',
-    presetRateStr?: string
+    presetCurrency?: CurrencyCode
   ) => {
+    const resolvedCurrency: CurrencyCode =
+      presetCurrency ?? product.priceCurrency ?? 'YER';
     setSelectedProduct(product);
-    setPriceCurrency(presetCurrency);
-    const rate =
-      presetCurrency === 'YER'
-        ? 1
-        : Math.max(
-            0.01,
-            Number(toAsciiDigits(presetRateStr || '')) || getDefaultRateForCurrency(presetCurrency)
-          );
-    if (presetCurrency !== 'YER') {
-      setExchangeRateStr(String(rate));
-    }
-    if (product.sellingPrice !== null) {
-      const initialVal =
-        presetCurrency === 'YER'
-          ? product.sellingPrice
-          : convertFromYer(product.sellingPrice, presetCurrency, rate);
-      setPriceStr(String(initialVal));
-    } else {
-      setPriceStr('');
-    }
+    setPriceCurrency(resolvedCurrency);
+    setPriceStr(product.sellingPrice !== null ? String(product.sellingPrice) : '');
     setQtyStr('1');
     setFormError(null);
     setStage('price');
   };
 
   const handlePriceCurrencyChange = (nextCurrency: CurrencyCode) => {
-    const prevRate =
-      priceCurrency === 'YER'
-        ? 1
-        : Math.max(
-            0.01,
-            Number(toAsciiDigits(exchangeRateStr)) || getDefaultRateForCurrency(priceCurrency)
-          );
-    const nextRate = getDefaultRateForCurrency(nextCurrency);
-    const currentVal = Number(toAsciiDigits(priceStr));
-    if (priceStr.trim() !== '' && Number.isFinite(currentVal)) {
-      const currentYer = convertToYer(currentVal, priceCurrency, prevRate);
-      const nextVal =
-        nextCurrency === 'YER'
-          ? Math.round(currentYer)
-          : convertFromYer(currentYer, nextCurrency, nextRate);
-      setPriceStr(String(nextVal));
-    }
+    setFormError(null);
     setPriceCurrency(nextCurrency);
-    if (nextCurrency !== 'YER') {
-      setExchangeRateStr(String(nextRate));
-    }
   };
 
   const handlePickProduct = (product: Product) => {
@@ -215,38 +168,27 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
     e.preventDefault();
     const cleanName = newName.trim();
     if (!cleanName) return;
-    const rate =
-      newPartCurrency === 'YER'
-        ? 1
-        : Math.max(
-            0.01,
-            Number(toAsciiDigits(newPartRateStr)) || getDefaultRateForCurrency(newPartCurrency)
-          );
     const costRaw = newCost.trim() === '' ? null : Number(toAsciiDigits(newCost));
     const sellRaw = newSell.trim() === '' ? null : Number(toAsciiDigits(newSell));
-    const costYer =
-      costRaw !== null && Number.isFinite(costRaw) && costRaw >= 0
-        ? Math.round(convertToYer(costRaw, newPartCurrency, rate))
-        : null;
-    const sellYer =
-      sellRaw !== null && Number.isFinite(sellRaw) && sellRaw >= 0
-        ? Math.round(convertToYer(sellRaw, newPartCurrency, rate))
-        : null;
+    const costVal =
+      costRaw !== null && Number.isFinite(costRaw) && costRaw >= 0 ? costRaw : null;
+    const sellVal =
+      sellRaw !== null && Number.isFinite(sellRaw) && sellRaw >= 0 ? sellRaw : null;
     const stock = newStock.trim() === '' ? null : Number(toAsciiDigits(newStock));
     const created: Product = {
       id: makeSafeId('spare_custom'),
       name: cleanName,
       unit: newUnit.trim() || 'قطعة',
       note: groupFilter !== 'الكل' ? groupFilter : 'قطع غيار',
-      costPrice: costYer,
-      sellingPrice: sellYer,
+      costPrice: costVal,
+      sellingPrice: sellVal,
+      priceCurrency: newPartCurrency,
       stock: stock !== null && Number.isFinite(stock) && stock >= 0 ? stock : null,
       inventoryCategory: 'spare_part',
       isCustom: true,
       updatedAt: new Date().toISOString(),
     };
     const chosenCurrency = newPartCurrency;
-    const chosenRateStr = newPartRateStr;
     onUpsertProduct(created);
     setShowNewForm(false);
     setNewName('');
@@ -254,21 +196,16 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
     setNewCost('');
     setNewSell('');
     setNewPartCurrency('YER');
-    enterPriceStage(created, chosenCurrency, chosenRateStr);
+    enterPriceStage(created, chosenCurrency);
   };
 
-  const activeStageRate =
-    priceCurrency === 'YER'
-      ? 1
-      : Math.max(
-          0.01,
-          Number(toAsciiDigits(exchangeRateStr)) || getDefaultRateForCurrency(priceCurrency)
-        );
   const rawPriceNum = Number(toAsciiDigits(priceStr));
-  const convertedUnitPriceYer =
-    priceStr.trim() !== '' && Number.isFinite(rawPriceNum) && rawPriceNum >= 0
-      ? Math.round(convertToYer(rawPriceNum, priceCurrency, activeStageRate))
-      : null;
+  const rawQtyNum = Number(toAsciiDigits(qtyStr));
+  const hasValidPreview =
+    priceStr.trim() !== '' &&
+    Number.isFinite(rawPriceNum) &&
+    rawPriceNum >= 0 &&
+    Number.isFinite(rawQtyNum);
 
   const handleConfirmSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -291,25 +228,19 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
       setFormError('أدخل سعر القطعة المعتمد للإصلاح');
       return;
     }
-    if (priceCurrency !== 'YER') {
-      const rateCheck = Number(toAsciiDigits(exchangeRateStr));
-      if (!Number.isFinite(rateCheck) || rateCheck <= 0) {
-        setFormError('أدخل سعر صرف صحيح أكبر من صفر');
-        return;
-      }
-    }
-
-    const appliedYer = Math.round(convertToYer(priceRaw, priceCurrency, activeStageRate));
 
     onConfirmPart({
       product: selectedProduct,
       quantity: qty,
-      appliedSellPrice: appliedYer,
+      appliedSellPrice: priceRaw,
       originalCurrency: priceCurrency,
       originalUnitPrice: priceRaw,
-      exchangeRate: priceCurrency === 'YER' ? 1 : activeStageRate,
+      exchangeRate: undefined,
     });
   };
+
+  const selectedProductCur: CurrencyCode = selectedProduct?.priceCurrency ?? 'YER';
+  const selectedProductUnit = getCurrencyUnit(selectedProductCur);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -417,14 +348,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                 />
                 <CurrencyRatePicker
                   currency={newPartCurrency}
-                  onCurrencyChange={(next) => {
-                    setNewPartCurrency(next);
-                    if (next !== 'YER') {
-                      setNewPartRateStr(String(getDefaultRateForCurrency(next)));
-                    }
-                  }}
-                  exchangeRateStr={newPartRateStr}
-                  onExchangeRateChange={setNewPartRateStr}
+                  onCurrencyChange={setNewPartCurrency}
                   label="عملة التسعير"
                   compact
                 />
@@ -484,30 +408,36 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                   لا توجد قطع مطابقة — استخدم &quot;قطعة جديدة&quot; لإضافتها
                 </div>
               ) : (
-                filteredProducts.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => handlePickProduct(p)}
-                    className="w-full px-3.5 py-3 bg-white hover:bg-emerald-50/40 text-right flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-extrabold text-slate-900 truncate">{p.name}</p>
-                      <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                        المتوفر: {p.stock !== null ? `${p.stock} ${p.unit}` : 'غير محدد'}
-                        {!isAccountantMode && (
-                          <>
-                            {' · '}الشراء: {p.costPrice !== null ? formatRiyal(p.costPrice) : '—'}
-                          </>
-                        )}{' '}
-                        · البيع: {p.sellingPrice !== null ? formatRiyal(p.sellingPrice) : '—'}
-                      </p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-[#1A7F4B] text-xs font-extrabold shrink-0">
-                      اختيار
-                    </span>
-                  </button>
-                ))
+                filteredProducts.map((p) => {
+                  const pCur: CurrencyCode = p.priceCurrency ?? 'YER';
+                  const pUnit = getCurrencyUnit(pCur);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handlePickProduct(p)}
+                      className="w-full px-3.5 py-3 bg-white hover:bg-emerald-50/40 text-right flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-slate-900 truncate">{p.name}</p>
+                        <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                          المتوفر: {p.stock !== null ? `${p.stock} ${p.unit}` : 'غير محدد'}
+                          {!isAccountantMode && (
+                            <>
+                              {' · '}الشراء:{' '}
+                              {p.costPrice !== null ? `${formatRiyal(p.costPrice, pCur)} ${pUnit}` : '—'}
+                            </>
+                          )}{' '}
+                          · البيع:{' '}
+                          {p.sellingPrice !== null ? `${formatRiyal(p.sellingPrice, pCur)} ${pUnit}` : '—'}
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-[#1A7F4B] text-xs font-extrabold shrink-0">
+                        اختيار
+                      </span>
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
@@ -524,36 +454,40 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
             </div>
 
             <div className="space-y-2 max-h-[50vh] overflow-y-auto">
-              {similarCandidates.map((cand) => (
-                <button
-                  key={cand.id}
-                  type="button"
-                  onClick={() => enterPriceStage(cand)}
-                  className={`w-full p-3.5 rounded-[14px] border text-right flex items-center justify-between gap-2 transition-colors ${
-                    cand.id === selectedProduct.id
-                      ? 'border-[#1A7F4B] bg-emerald-50/40'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-extrabold text-slate-900">{cand.name}</p>
-                    <p className="text-[11px] font-semibold text-slate-600 tabular-nums mt-0.5">
-                      المتوفر: {cand.stock !== null ? `${cand.stock} ${cand.unit}` : 'غير محدد'}
-                      {!isAccountantMode && (
-                        <>
-                          {' · '}الشراء:{' '}
-                          {cand.costPrice !== null ? `${formatRiyal(cand.costPrice)} ${currencyUnit}` : '—'}
-                        </>
-                      )}{' '}
-                      · البيع المقترح:{' '}
-                      {cand.sellingPrice !== null ? `${formatRiyal(cand.sellingPrice)} ${currencyUnit}` : '—'}
-                    </p>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-xl bg-[#1A7F4B] text-white text-xs font-extrabold shrink-0">
-                    تأكيد
-                  </span>
-                </button>
-              ))}
+              {similarCandidates.map((cand) => {
+                const cCur: CurrencyCode = cand.priceCurrency ?? 'YER';
+                const cUnit = getCurrencyUnit(cCur);
+                return (
+                  <button
+                    key={cand.id}
+                    type="button"
+                    onClick={() => enterPriceStage(cand)}
+                    className={`w-full p-3.5 rounded-[14px] border text-right flex items-center justify-between gap-2 transition-colors ${
+                      cand.id === selectedProduct.id
+                        ? 'border-[#1A7F4B] bg-emerald-50/40'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900">{cand.name}</p>
+                      <p className="text-[11px] font-semibold text-slate-600 tabular-nums mt-0.5">
+                        المتوفر: {cand.stock !== null ? `${cand.stock} ${cand.unit}` : 'غير محدد'}
+                        {!isAccountantMode && (
+                          <>
+                            {' · '}الشراء:{' '}
+                            {cand.costPrice !== null ? `${formatRiyal(cand.costPrice, cCur)} ${cUnit}` : '—'}
+                          </>
+                        )}{' '}
+                        · البيع المقترح:{' '}
+                        {cand.sellingPrice !== null ? `${formatRiyal(cand.sellingPrice, cCur)} ${cUnit}` : '—'}
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-xl bg-[#1A7F4B] text-white text-xs font-extrabold shrink-0">
+                      تأكيد
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             <button
@@ -593,7 +527,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                     <p className="text-[11px] font-bold text-slate-500">سعر الشراء</p>
                     <p className="text-sm font-extrabold text-slate-900 tabular-nums mt-0.5">
                       {selectedProduct.costPrice !== null
-                        ? `${formatRiyal(selectedProduct.costPrice)} ${currencyUnit}`
+                        ? `${formatRiyal(selectedProduct.costPrice, selectedProductCur)} ${selectedProductUnit}`
                         : 'غير مسجل'}
                     </p>
                   </div>
@@ -602,7 +536,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                   <p className="text-[11px] font-bold text-[#1A7F4B]">سعر البيع المقترح</p>
                   <p className="text-sm font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
                     {selectedProduct.sellingPrice !== null
-                      ? `${formatRiyal(selectedProduct.sellingPrice)} ${currencyUnit}`
+                      ? `${formatRiyal(selectedProduct.sellingPrice, selectedProductCur)} ${selectedProductUnit}`
                       : 'غير مسجل'}
                   </p>
                 </div>
@@ -613,8 +547,6 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
               <CurrencyRatePicker
                 currency={priceCurrency}
                 onCurrencyChange={handlePriceCurrencyChange}
-                exchangeRateStr={exchangeRateStr}
-                onExchangeRateChange={setExchangeRateStr}
                 label="عملة مبلغ القطعة"
                 compact
               />
@@ -658,29 +590,16 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                   placeholder="أدخل السعر"
                   className="w-full min-h-[50px] px-3.5 rounded-[14px] border border-[#1A7F4B]/40 bg-emerald-50/40 text-lg font-extrabold text-slate-900 tabular-nums focus:outline-none focus:border-[#1A7F4B]"
                 />
-                {priceCurrency !== 'YER' && convertedUnitPriceYer !== null && (
-                  <p className="text-[11px] font-bold text-[#1A7F4B] tabular-nums">
-                    المعادل: {formatRiyal(convertedUnitPriceYer, 'YER')} {currencyUnit}
-                  </p>
-                )}
               </div>
             </div>
 
-            {convertedUnitPriceYer !== null && Number.isFinite(Number(toAsciiDigits(qtyStr))) && (
+            {hasValidPreview && (
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs font-extrabold gap-2">
                 <span className="text-[#1A7F4B]">إجمالي هذه القطعة على الزبون:</span>
-                <div className="text-left tabular-nums">
-                  <span className="text-base text-[#1A7F4B] block">
-                    {formatRiyal(convertedUnitPriceYer * (Number(toAsciiDigits(qtyStr)) || 0), 'YER')}{' '}
-                    {currencyUnit}
-                  </span>
-                  {priceCurrency !== 'YER' && Number.isFinite(rawPriceNum) && (
-                    <span className="text-[11px] font-bold text-slate-600 block">
-                      ({formatRiyal(rawPriceNum * (Number(toAsciiDigits(qtyStr)) || 0), priceCurrency)}{' '}
-                      {getCurrencyUnit(priceCurrency)})
-                    </span>
-                  )}
-                </div>
+                <span className="text-base text-[#1A7F4B] tabular-nums">
+                  {formatRiyal(rawPriceNum * rawQtyNum, priceCurrency)}{' '}
+                  {getCurrencyUnit(priceCurrency)}
+                </span>
               </div>
             )}
 

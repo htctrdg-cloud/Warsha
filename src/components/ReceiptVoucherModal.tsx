@@ -20,6 +20,7 @@ import {
   formatArabicFullDate,
   formatArabicTime,
   formatRiyal,
+  getCurrencyUnit,
   getPaymentMethodLabel,
 } from '../types';
 
@@ -81,6 +82,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   onReverseVoucher,
   onClose,
 }) => {
+  const currencyUnit = getCurrencyUnit();
   const [activeVoucher, setActiveVoucher] = useState<ReceiptVoucher | null>(
     mode === 'view' ? initialVoucher : null
   );
@@ -146,9 +148,9 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     }
     if (amt > customerRemainingDebt) {
       setErrorMsg(
-        `المبلغ المدخل (${formatRiyal(amt)} ريال) أكبر من المتبقي عليه (${formatRiyal(
+        `المبلغ المدخل (${formatRiyal(amt)} ${currencyUnit}) أكبر من المتبقي عليه (${formatRiyal(
           customerRemainingDebt
-        )} ريال) — لا يسمح أن يصبح الرصيد بالسالب`
+        )} ${currencyUnit}) — لا يسمح أن يصبح الرصيد بالسالب`
       );
       return;
     }
@@ -265,7 +267,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                     customerRemainingDebt > 0 ? 'text-red-600' : 'text-[#1A7F4B]'
                   }`}
                 >
-                  {formatRiyal(customerRemainingDebt)} ريال
+                  {formatRiyal(customerRemainingDebt)} {currencyUnit}
                 </p>
                 <p className="text-[11px] font-bold text-slate-500 tabular-nums">
                   رقم السند: #{nextVoucherNumber}
@@ -276,7 +278,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-sm font-extrabold text-slate-800">
-                  المبلغ المدفوع (ريال) *
+                  المبلغ المدفوع ({currencyUnit}) *
                 </label>
                 {customerRemainingDebt > 0 && (
                   <button
@@ -293,9 +295,10 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               </div>
               <input
                 type="number"
-                inputMode="numeric"
+                inputMode="decimal"
                 required
-                min={1}
+                min={0.01}
+                step="any"
                 max={customerRemainingDebt > 0 ? customerRemainingDebt : undefined}
                 value={amountStr}
                 onChange={(e) => {
@@ -318,7 +321,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   {errorMsg ||
                     `تنبيه: المبلغ أكبر من المتبقي (${formatRiyal(
                       customerRemainingDebt
-                    )} ريال) — لا يسمح أن يصبح باقي عليه بالسالب.`}
+                    )} ${currencyUnit}) — لا يسمح أن يصبح باقي عليه بالسالب.`}
                 </span>
               </div>
             )}
@@ -400,7 +403,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   قيد عكسي لإلغاء سند قبض رقم #{activeVoucher.reversesVoucherNumber}
                 </p>
                 <p className="text-xs font-semibold text-red-700">
-                  المبلغ المعكوس: {formatRiyal(activeVoucher.amount)} ريال · أُعيدت المديونية لحساب الزبون
+                  المبلغ المعكوس: {formatRiyal(activeVoucher.amount)} {currencyUnit} · أُعيدت المديونية لحساب الزبون
                 </p>
               </div>
             ) : activeVoucher.reversedByVoucherNumber ? (
@@ -435,7 +438,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                     activeVoucher.amount < 0 ? 'text-red-600' : 'text-[#1A7F4B]'
                   }`}
                 >
-                  {formatRiyal(activeVoucher.amount)} ريال
+                  {formatRiyal(activeVoucher.amount)} {currencyUnit}
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -472,7 +475,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                     remainingAfterSave > 0 ? 'text-red-600' : 'text-[#1A7F4B]'
                   }`}
                 >
-                  {formatRiyal(remainingAfterSave)} ريال
+                  {formatRiyal(remainingAfterSave)} {currencyUnit}
                 </span>
               </div>
             </div>
@@ -535,7 +538,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   <div className="bg-red-50 border border-red-200 rounded-[14px] p-3.5 space-y-3">
                     <p className="text-xs font-extrabold text-red-900 leading-relaxed">
                       هل أنت متأكد؟ سيتم إنشاء سند قيد عكسي جديد برقم #{nextVoucherNumber} وبمبلغ{' '}
-                      {formatRiyal(-Math.abs(activeVoucher.amount))} ريال لإلغاء أثر السند رقم #
+                      {formatRiyal(-Math.abs(activeVoucher.amount))} {currencyUnit} لإلغاء أثر السند رقم #
                       {activeVoucher.voucherNumber} مع بقاء السندين في السجل.
                     </p>
                     <div className="grid grid-cols-2 gap-2">

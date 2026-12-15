@@ -1,3 +1,7 @@
+import { CurrencyCode, getActiveCurrency, getCurrencyUnit } from './lib/currency';
+export type { CurrencyCode } from './lib/currency';
+export { CURRENCIES, getActiveCurrency, getCurrencyMeta, getCurrencyUnit, isValidCurrencyCode, setActiveCurrency } from './lib/currency';
+
 export type AppScreen = 'home' | 'customers' | 'new_sale' | 'products' | 'debts' | 'history';
 export type ActiveView = AppScreen | 'repairs';
 
@@ -280,12 +284,24 @@ export interface ShopProfile {
   shopName?: string;
   businessType?: string;
   city: string;
+  currency?: CurrencyCode;
   onboardingDone: boolean;
 }
 
-export function formatRiyal(amount: number): string {
-  const rounded = Math.round(amount);
-  return rounded.toLocaleString('en-US');
+export function formatRiyal(amount: number, currency?: CurrencyCode): string {
+  if (!Number.isFinite(amount)) return '0';
+  const code = currency ?? getActiveCurrency();
+  if (code === 'YER') {
+    return Math.round(amount).toLocaleString('en-US');
+  }
+  const hasDecimals = Math.abs(amount - Math.round(amount)) >= 0.005;
+  if (!hasDecimals) {
+    return Math.round(amount).toLocaleString('en-US');
+  }
+  return amount.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
 }
 
 export function formatArabicDate(isoDate: string): string {
@@ -361,7 +377,8 @@ export function normalizeYemenPhone(phone: string): string {
 
 export function buildWhatsAppUrl(phone: string, customerName: string, debtAmount: number): string {
   const normalized = normalizeYemenPhone(phone);
-  const message = `هلا ${customerName}، باقي عليك ${formatRiyal(debtAmount)} ريال من حساب الورشة، الله يحفظك مر علينا اليوم، شكراً`;
+  const unit = getCurrencyUnit();
+  const message = `هلا ${customerName}، باقي عليك ${formatRiyal(debtAmount)} ${unit} من حساب الورشة، الله يحفظك مر علينا اليوم، شكراً`;
   const encoded = encodeURIComponent(message);
   return normalized ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
@@ -377,10 +394,11 @@ export function buildReceiptVoucherShareText(params: {
   const shop = params.shopName.trim() || 'ورشة الإصلاح';
   const dateLabel = formatArabicFullDate(params.paymentDate);
   const reason = params.reasonLabel.trim() || 'حساب الورشة';
+  const unit = getCurrencyUnit();
   return [
     `ورشة ${shop} - `,
-    `استلمنا من ${params.customerName} مبلغ ${formatRiyal(Math.abs(params.amount))} ريال، مقابل ${reason}، بتاريخ ${dateLabel}.`,
-    `المتبقي عليك: ${formatRiyal(Math.max(0, params.remainingDebt))} ريال.`,
+    `استلمنا من ${params.customerName} مبلغ ${formatRiyal(Math.abs(params.amount))} ${unit}، مقابل ${reason}، بتاريخ ${dateLabel}.`,
+    `المتبقي عليك: ${formatRiyal(Math.max(0, params.remainingDebt))} ${unit}.`,
     `شكراً لتعاملك معنا.`,
   ].join('\n');
 }
@@ -409,6 +427,7 @@ export function buildCustomerStatementWhatsAppUrl(
   }
 ): string {
   const shop = shopName.trim() || 'ورشة الإصلاح';
+  const unit = getCurrencyUnit();
   const lines = [
     `ورشة ${shop}`,
     `كشف حساب الزبون: ${customerName}`,
@@ -417,9 +436,9 @@ export function buildCustomerStatementWhatsAppUrl(
       `• ${formatArabicDate(r.date)}: ${r.description} (عليه ${formatRiyal(r.debit)} | له ${formatRiyal(r.credit)}) - الرصيد: ${formatRiyal(r.runningBalance)}`
     ),
     `-------------------`,
-    `إجمالي المدين: ${formatRiyal(bankStatement.totalDebit)} ريال`,
-    `إجمالي الدائن: ${formatRiyal(bankStatement.totalCredit)} ريال`,
-    `الصافي المتبقي: ${formatRiyal(bankStatement.finalBalance)} ريال`,
+    `إجمالي المدين: ${formatRiyal(bankStatement.totalDebit)} ${unit}`,
+    `إجمالي الدائن: ${formatRiyal(bankStatement.totalCredit)} ${unit}`,
+    `الصافي المتبقي: ${formatRiyal(bankStatement.finalBalance)} ${unit}`,
     `شكراً لتعاملك معنا.`,
   ];
   const message = lines.join('\n');

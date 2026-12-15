@@ -8,7 +8,7 @@ import {
   TrendingUp,
   TrendingDown,
 } from 'lucide-react';
-import { Product, formatRiyal } from '../types';
+import { Product, formatRiyal, getCurrencyUnit } from '../types';
 import { makeSafeId } from '../services/shopStore';
 
 interface ProductsScreenProps {
@@ -26,6 +26,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
   onUpsertProduct,
   onDeleteProduct,
 }) => {
+  const currencyUnit = getCurrencyUnit();
   const [query, setQuery] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -247,7 +248,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                 </div>
               </div>
               <span className="text-base font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
-                +{formatRiyal((profitInsights.best.sellingPrice ?? 0) - (profitInsights.best.costPrice ?? 0))} ريال
+                +{formatRiyal((profitInsights.best.sellingPrice ?? 0) - (profitInsights.best.costPrice ?? 0))} {currencyUnit}
               </span>
             </div>
           )}
@@ -266,7 +267,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                 </div>
               </div>
               <span className="text-base font-extrabold text-red-600 tabular-nums shrink-0">
-                {formatRiyal((profitInsights.worst.sellingPrice ?? 0) - (profitInsights.worst.costPrice ?? 0))} ريال
+                {formatRiyal((profitInsights.worst.sellingPrice ?? 0) - (profitInsights.worst.costPrice ?? 0))} {currencyUnit}
               </span>
             </div>
           )}
@@ -336,7 +337,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                 {isAccountantMode ? (
                   <span className="text-sm font-extrabold text-[#1A7F4B] tabular-nums">
                     {product.sellingPrice !== null
-                      ? `${formatRiyal(product.sellingPrice)} ريال`
+                      ? `${formatRiyal(product.sellingPrice)} ${currencyUnit}`
                       : 'أضف السعر'}
                   </span>
                 ) : isLoss ? (
@@ -425,10 +426,10 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
             <div className={`grid ${isAccountantMode ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
               {!isAccountantMode && (
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-bold text-slate-700">سعر التكلفة (ريال)</label>
+                  <label className="block text-sm font-bold text-slate-700">سعر التكلفة ({currencyUnit})</label>
                   <input
                     type="number"
-                    inputMode="numeric"
+                    inputMode="decimal"
                     min={0}
                     value={costStr}
                     onChange={(e) => setCostStr(e.target.value)}
@@ -439,10 +440,10 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
               )}
 
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700">سعر البيع (ريال)</label>
+                <label className="block text-sm font-bold text-slate-700">سعر البيع ({currencyUnit})</label>
                 <input
                   type="number"
-                  inputMode="numeric"
+                  inputMode="decimal"
                   min={0}
                   value={sellStr}
                   onChange={(e) => setSellStr(e.target.value)}
@@ -463,7 +464,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                     {isSellingAtLoss ? 'تنبيه: تبيع بخسارة!' : 'الربح'}
                   </p>
                   <p className="text-lg font-extrabold tabular-nums">
-                    {formatRiyal(liveProfit)} ريال
+                    {formatRiyal(liveProfit)} {currencyUnit}
                   </p>
                 </div>
                 {liveMarginPct !== null && (

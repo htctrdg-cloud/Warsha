@@ -20,6 +20,7 @@ import {
   MessageCircle,
   HardDriveDownload,
 } from 'lucide-react';
+import { getCurrencyUnit } from '../lib/currency';
 
 type GuideSectionId = 'repairs' | 'purchases' | 'parts' | 'close_day' | 'permissions';
 
@@ -137,8 +138,8 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
       'يمكن لصاحب الورشة تفعيل كود مستقل للمحاسب أو الموظف بصلاحيات محدودة، كما ينفرد صاحب الورشة بالاطلاع على كشوف الحساب وتصديرها عبر واتساب.',
     steps: [
       {
-        title: '1. تفعيل كود المحاسب من الإعدادات',
-        caption: 'من أيقونة الإعدادات فعّل رمز صاحب الورشة ثم أنشئ كوداً مستقلاً للمحاسب أو الموظف.',
+        title: '1. تفعيل كود المحاسب وتحديد العملة',
+        caption: 'من الإعدادات فعّل رمز المالك وأنشئ كوداً للمحاسب، واختر عملة الورشة (يمني / سعودي / دولار) من الرئيسية أو الإعدادات.',
       },
       {
         title: '2. صلاحيات محدودة تلقائياً للمحاسب',
@@ -249,6 +250,7 @@ const AnimatedWalkthroughStage: React.FC<{
 }> = ({ chapterId, stepIndex }) => {
   const prefersReducedMotion = useReducedMotion();
   const transition = prefersReducedMotion ? { duration: 0 } : { duration: 0.35 };
+  const currencyUnit = getCurrencyUnit();
 
   if (chapterId === 'repairs') {
     return (
@@ -337,7 +339,7 @@ const AnimatedWalkthroughStage: React.FC<{
           >
             <div className="bg-white rounded-xl p-2.5 border border-slate-200 flex items-center justify-between">
               <span className="text-[11px] font-bold text-slate-500">المبلغ الإجمالي:</span>
-              <span className="text-xs font-extrabold text-slate-900 tabular-nums">25,000 ريال</span>
+              <span className="text-xs font-extrabold text-slate-900 tabular-nums">25,000 {currencyUnit}</span>
             </div>
             <div className="bg-white rounded-xl p-2.5 border border-[#1A7F4B]">
               <p className="text-[10px] font-bold text-slate-400">الملاحظة الحرة:</p>
@@ -420,7 +422,7 @@ const AnimatedWalkthroughStage: React.FC<{
             transition={transition}
             className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-1.5"
           >
-            <p className="text-xs font-extrabold text-emerald-950">تم حفظ المشتريات (25,000 ريال)</p>
+            <p className="text-xs font-extrabold text-emerald-950">تم حفظ المشتريات (25,000 {currencyUnit})</p>
             <p className="text-xs font-extrabold text-[#1A7F4B]">
               تم تعديل: موسفيت قدرة +20، فيوز زجاجي +50
             </p>

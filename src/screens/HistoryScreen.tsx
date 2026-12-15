@@ -22,6 +22,7 @@ import {
   formatArabicFullDate,
   formatArabicTime,
   formatRiyal,
+  getCurrencyUnit,
   getPaymentMethodShort,
   isWalletPayment,
 } from '../types';
@@ -46,6 +47,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   repairs = [],
   receiptVouchers = [],
 }) => {
+  const currencyUnit = getCurrencyUnit();
   const [selectedDay, setSelectedDay] = useState<ClosedDayRecord | null>(null);
   const [departmentFilter, setDepartmentFilter] = useState<'all' | DepartmentType>('all');
 
@@ -174,19 +176,19 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                 <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
                   <p className="text-[11px] font-bold text-slate-500">إجمالي إيرادات الورشة</p>
                   <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                    {formatRiyal(reportTotals.allSales)} <span className="text-[11px]">ريال</span>
+                    {formatRiyal(reportTotals.allSales)} <span className="text-[11px]">{currencyUnit}</span>
                   </p>
                 </div>
                 <div className="bg-[#1A7F4B] text-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(26,127,75,0.2)]">
                   <p className="text-[11px] font-bold text-white/90">إجمالي الأرباح التراكمي</p>
                   <p className="text-lg font-extrabold tabular-nums mt-1">
-                    {formatRiyal(reportTotals.allProfit)} <span className="text-[11px]">ريال</span>
+                    {formatRiyal(reportTotals.allProfit)} <span className="text-[11px]">{currencyUnit}</span>
                   </p>
                 </div>
                 <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
                   <p className="text-[11px] font-bold text-slate-500">مشتريات قطع الغيار</p>
                   <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                    {formatRiyal(reportTotals.allPurchases)} <span className="text-[11px]">ريال</span>
+                    {formatRiyal(reportTotals.allPurchases)} <span className="text-[11px]">{currencyUnit}</span>
                   </p>
                 </div>
               </>
@@ -195,14 +197,14 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
               <p className="text-[11px] font-bold text-[#1A7F4B]">رصيد الصندوق النقدي</p>
               <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
                 {formatRiyal(openDayContext?.closingCashBalance ?? 0)}{' '}
-                <span className="text-[11px]">ريال</span>
+                <span className="text-[11px]">{currencyUnit}</span>
               </p>
             </div>
             {isAccountantMode && (
               <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
                 <p className="text-[11px] font-bold text-slate-500">تحصيل سندات القبض</p>
                 <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                  {formatRiyal(reportTotals.vouchersNet)} <span className="text-[11px]">ريال</span>
+                  {formatRiyal(reportTotals.vouchersNet)} <span className="text-[11px]">{currencyUnit}</span>
                 </p>
               </div>
             )}
@@ -216,19 +218,19 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                 <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
                   <p className="text-[11px] font-bold text-slate-500">مبيعات القطع المباشرة</p>
                   <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                    {formatRiyal(reportTotals.directPartsSales)} <span className="text-[11px]">ريال</span>
+                    {formatRiyal(reportTotals.directPartsSales)} <span className="text-[11px]">{currencyUnit}</span>
                   </p>
                 </div>
                 <div className="bg-[#1A7F4B] text-white rounded-[16px] p-3.5">
                   <p className="text-[11px] font-bold text-white/90">أرباح مبيعات القطع</p>
                   <p className="text-lg font-extrabold tabular-nums mt-1">
-                    {formatRiyal(reportTotals.directPartsProfit)} <span className="text-[11px]">ريال</span>
+                    {formatRiyal(reportTotals.directPartsProfit)} <span className="text-[11px]">{currencyUnit}</span>
                   </p>
                 </div>
                 <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
                   <p className="text-[11px] font-bold text-slate-500">مشتريات قطع الغيار</p>
                   <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                    {formatRiyal(reportTotals.directPartsPurchases)} <span className="text-[11px]">ريال</span>
+                    {formatRiyal(reportTotals.directPartsPurchases)} <span className="text-[11px]">{currencyUnit}</span>
                   </p>
                 </div>
               </>
@@ -236,7 +238,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
             <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
               <p className="text-[11px] font-bold text-slate-500">تحصيل سندات القبض</p>
               <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                {formatRiyal(reportTotals.vouchersNet)} <span className="text-[11px]">ريال</span>
+                {formatRiyal(reportTotals.vouchersNet)} <span className="text-[11px]">{currencyUnit}</span>
               </p>
             </div>
             {isAccountantMode && (
@@ -244,7 +246,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                 <p className="text-[11px] font-bold text-[#1A7F4B]">رصيد الصندوق النقدي</p>
                 <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
                   {formatRiyal(openDayContext?.closingCashBalance ?? 0)}{' '}
-                  <span className="text-[11px]">ريال</span>
+                  <span className="text-[11px]">{currencyUnit}</span>
                 </p>
               </div>
             )}
@@ -258,13 +260,13 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                 <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
                   <p className="text-[11px] font-bold text-slate-500">إيرادات الصيانة</p>
                   <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                    {formatRiyal(reportTotals.repairRevenue)} <span className="text-[11px]">ريال</span>
+                    {formatRiyal(reportTotals.repairRevenue)} <span className="text-[11px]">{currencyUnit}</span>
                   </p>
                 </div>
                 <div className="bg-[#1A7F4B] text-white rounded-[16px] p-3.5">
                   <p className="text-[11px] font-bold text-white/90">أرباح الصيانة</p>
                   <p className="text-lg font-extrabold tabular-nums mt-1">
-                    {formatRiyal(reportTotals.repairProfit)} <span className="text-[11px]">ريال</span>
+                    {formatRiyal(reportTotals.repairProfit)} <span className="text-[11px]">{currencyUnit}</span>
                   </p>
                 </div>
                 <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
@@ -288,7 +290,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
               <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
                 <p className="text-[11px] font-bold text-slate-500">تحصيل سندات القبض</p>
                 <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                  {formatRiyal(reportTotals.vouchersNet)} <span className="text-[11px]">ريال</span>
+                  {formatRiyal(reportTotals.vouchersNet)} <span className="text-[11px]">{currencyUnit}</span>
                 </p>
               </div>
             )}
@@ -445,21 +447,21 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                     <p className="text-[11px] font-bold text-slate-500">إجمالي البيع</p>
                     <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
                       {formatRiyal(selectedDay.totalSales)}{' '}
-                      <span className="text-[11px] font-semibold">ريال</span>
+                      <span className="text-[11px] font-semibold">{currencyUnit}</span>
                     </p>
                   </div>
                   <div className="bg-emerald-50 rounded-2xl p-3 border border-emerald-200">
                     <p className="text-[11px] font-bold text-[#1A7F4B]">إجمالي الربح</p>
                     <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums mt-1">
                       {formatRiyal(selectedDay.totalProfit)}{' '}
-                      <span className="text-[11px] font-semibold">ريال</span>
+                      <span className="text-[11px] font-semibold">{currencyUnit}</span>
                     </p>
                   </div>
                   <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200">
                     <p className="text-[11px] font-bold text-slate-500">إجمالي المشتريات</p>
                     <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
                       {formatRiyal(selectedDay.totalPurchases)}{' '}
-                      <span className="text-[11px] font-semibold">ريال</span>
+                      <span className="text-[11px] font-semibold">{currencyUnit}</span>
                     </p>
                   </div>
                 </>
@@ -478,7 +480,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                 <p className="text-[11px] font-bold text-slate-500">رصيد الصندوق الافتتاحي</p>
                 <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
                   {formatRiyal(selectedDay.openingCashBalance ?? 0)}{' '}
-                  <span className="text-[11px] font-semibold">ريال</span>
+                  <span className="text-[11px] font-semibold">{currencyUnit}</span>
                 </p>
               </div>
               <div className="col-span-2 bg-emerald-50 rounded-2xl p-3 border border-emerald-200">
@@ -487,7 +489,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                 </p>
                 <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums mt-1">
                   {formatRiyal(selectedDay.closingCashBalance ?? 0)}{' '}
-                  <span className="text-[11px] font-semibold">ريال</span>
+                  <span className="text-[11px] font-semibold">{currencyUnit}</span>
                 </p>
               </div>
               <div className="col-span-2 sm:col-span-4 bg-emerald-50/70 rounded-2xl p-3 border border-emerald-200 flex items-center justify-between gap-2">
@@ -499,7 +501,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                 </div>
                 <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums">
                   {formatRiyal(selectedDay.totalDebtCollected ?? 0)}{' '}
-                  <span className="text-[11px] font-semibold">ريال</span>
+                  <span className="text-[11px] font-semibold">{currencyUnit}</span>
                 </p>
               </div>
             </div>
@@ -548,7 +550,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                         </div>
                         <div className="text-left shrink-0">
                           <p className="text-xs sm:text-sm font-extrabold text-slate-900 tabular-nums">
-                            {formatRiyal(sale.totalSelling)} ريال
+                            {formatRiyal(sale.totalSelling)} {currencyUnit}
                           </p>
                           {sale.remaining > 0 ? (
                             <p className="text-[11px] font-bold text-red-600 tabular-nums">
@@ -590,7 +592,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                         <div className="flex items-center gap-1.5 text-slate-900">
                           <ShoppingBag className="w-4 h-4 text-[#1A7F4B]" />
                           <span className="text-xs sm:text-sm font-extrabold tabular-nums">
-                            {formatRiyal(pur.amount)} ريال
+                            {formatRiyal(pur.amount)} {currencyUnit}
                           </span>
                         </div>
                         <span className="text-[11px] font-semibold text-slate-500">
@@ -659,7 +661,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                         }`}
                       >
                         {v.amount > 0 ? '+' : ''}
-                        {formatRiyal(v.amount)} ريال
+                        {formatRiyal(v.amount)} {currencyUnit}
                       </span>
                     </div>
                   ))}
@@ -691,7 +693,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                         </div>
                       </div>
                       <span className="text-xs sm:text-sm font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
-                        +{formatRiyal(pay.amount)} ريال
+                        +{formatRiyal(pay.amount)} {currencyUnit}
                       </span>
                     </div>
                   ))}

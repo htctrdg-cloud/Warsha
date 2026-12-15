@@ -32,6 +32,11 @@ import {
   RepairOrder,
   RepairPartUsage,
   Sale,
+  CurrencyCode,
+  CURRENCIES,
+  getCurrencyUnit,
+  isValidCurrencyCode,
+  setActiveCurrency,
   formatArabicDate,
   formatArabicFullDate,
   formatRiyal,
@@ -128,6 +133,11 @@ export default function App() {
   const [state, setState] = useState<ShopDataState>(() =>
     loadInitialShopState(activeMerchantId)
   );
+  const activeCurrency: CurrencyCode = isValidCurrencyCode(state.profile.currency)
+    ? state.profile.currency
+    : 'YER';
+  const currencyUnit = getCurrencyUnit(activeCurrency);
+  setActiveCurrency(activeCurrency);
   const [activeScreen, setActiveScreen] = useState<ActiveView>('home');
   const [selectedRepairId, setSelectedRepairId] = useState<string | null>(null);
   const [showShopModal, setShowShopModal] = useState(false);
@@ -489,6 +499,9 @@ export default function App() {
             shopName: remoteProfile.shopName || prev.profile.shopName,
             businessType: remoteProfile.businessType || prev.profile.businessType,
             city: remoteProfile.city || prev.profile.city,
+            currency: isValidCurrencyCode(remoteProfile.currency)
+              ? remoteProfile.currency
+              : prev.profile.currency,
             onboardingDone: true,
           },
         }));
@@ -983,9 +996,9 @@ export default function App() {
     if (amount > ledger.remainingDebt) {
       return {
         ok: false,
-        error: `المبلغ المدخل (${formatRiyal(amount)} ريال) أكبر من باقي الدين (${formatRiyal(
+        error: `المبلغ المدخل (${formatRiyal(amount)} ${currencyUnit}) أكبر من باقي الدين (${formatRiyal(
           ledger.remainingDebt
-        )} ريال) — لا يسمح أن يكون باقي عليه بالسالب`,
+        )} ${currencyUnit}) — لا يسمح أن يكون باقي عليه بالسالب`,
       };
     }
 
@@ -1461,9 +1474,9 @@ export default function App() {
     if (input.amount > ledger.remainingDebt) {
       return {
         ok: false,
-        error: `المبلغ المدخل (${formatRiyal(input.amount)} ريال) أكبر من المتبقي (${formatRiyal(
+        error: `المبلغ المدخل (${formatRiyal(input.amount)} ${currencyUnit}) أكبر من المتبقي (${formatRiyal(
           ledger.remainingDebt
-        )} ريال) — لا يسمح بالرصيد السالب`,
+        )} ${currencyUnit}) — لا يسمح بالرصيد السالب`,
       };
     }
 
@@ -1729,6 +1742,13 @@ export default function App() {
     syncAfterLocalUpdate('purchases', purchase.id, 'upsert', purchase as unknown as Record<string, unknown>);
   };
 
+  const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
+    setActiveCurrency(nextCurrency);
+    const nextProfile = { ...state.profile, currency: nextCurrency };
+    setState((prev) => ({ ...prev, profile: nextProfile }));
+    syncAfterLocalUpdate('profile', 'profile', 'upsert', nextProfile as unknown as Record<string, unknown>);
+  };
+
   const handleSaveShopName = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = shopNameDraft.trim() || session.shopName || 'ورشة الإصلاح';
@@ -1920,6 +1940,8 @@ export default function App() {
         {activeScreen === 'home' && (
           <HomeScreen
             isAccountantMode={isAccountantMode}
+            currency={activeCurrency}
+            onChangeCurrency={handleChangeCurrency}
             sales={state.sales}
             customers={customersWithLedger}
             products={state.products}
@@ -2135,6 +2157,32 @@ export default function App() {
                     </button>
                   </div>
                 </form>
+
+                <div className="border-t border-slate-100 pt-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-sm font-bold text-slate-700">عملة الورشة</label>
+                    <span className="text-xs font-extrabold text-[#1A7F4B]">{currencyUnit}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {CURRENCIES.map((cur) => {
+                      const active = activeCurrency === cur.code;
+                      return (
+                        <button
+                          key={cur.code}
+                          type="button"
+                          onClick={() => handleChangeCurrency(cur.code)}
+                          className={`min-h-[46px] rounded-[12px] font-extrabold text-sm transition-colors ${
+                            active
+                              ? 'bg-[#1A7F4B] text-white shadow-xs'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {cur.buttonLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 {session.status !== 'trial' && (
                   <div className="border-t border-slate-100 pt-4 space-y-2.5">
@@ -2455,19 +2503,19 @@ export default function App() {
                   <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
                     <p className="text-[11px] font-bold text-slate-500">إجمالي البيع</p>
                     <p className="text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                      {formatRiyal(openDayContext.totalSales)} ريال
+                      {formatRiyal(openDayContext.totalSales)} {currencyUnit}
                     </p>
                   </div>
                   <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3">
                     <p className="text-[11px] font-bold text-[#1A7F4B]">إجمالي الربح</p>
                     <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
-                      {formatRiyal(openDayContext.totalProfit)} ريال
+                      {formatRiyal(openDayContext.totalProfit)} {currencyUnit}
                     </p>
                   </div>
                   <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
                     <p className="text-[11px] font-bold text-slate-500">إجمالي المشتريات</p>
                     <p className="text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                      {formatRiyal(openDayContext.totalPurchases)} ريال
+                      {formatRiyal(openDayContext.totalPurchases)} {currencyUnit}
                     </p>
                   </div>
                 </>
@@ -2490,19 +2538,19 @@ export default function App() {
                   </p>
                 </div>
                 <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums">
-                  {formatRiyal(openDayContext.totalDebtCollected)} ريال
+                  {formatRiyal(openDayContext.totalDebtCollected)} {currencyUnit}
                 </p>
               </div>
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
                 <p className="text-[11px] font-bold text-slate-500">رصيد الصندوق الافتتاحي</p>
                 <p className="text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                  {formatRiyal(openDayContext.openingCashBalance)} ريال
+                  {formatRiyal(openDayContext.openingCashBalance)} {currencyUnit}
                 </p>
               </div>
               <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3">
                 <p className="text-[11px] font-bold text-[#1A7F4B]">رصيد الصندوق المرحّل</p>
                 <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
-                  {formatRiyal(openDayContext.closingCashBalance)} ريال
+                  {formatRiyal(openDayContext.closingCashBalance)} {currencyUnit}
                 </p>
               </div>
             </div>

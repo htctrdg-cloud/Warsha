@@ -31,6 +31,7 @@ import {
   formatArabicFullDate,
   formatArabicTime,
   formatRiyal,
+  getCurrencyUnit,
   getPaymentMethodShort,
 } from '../types';
 import { REPAIR_STATUS_META } from '../data/repairCatalog';
@@ -123,6 +124,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
   onCreateVoucher,
   onReverseVoucher,
 }) => {
+  const currencyUnit = getCurrencyUnit();
   const [statusFilter, setStatusFilter] = useState<RepairStatus>('under_repair');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeRepairId, setActiveRepairId] = useState<string | null>(initialRepairId);
@@ -523,19 +525,19 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
               <p className="text-[11px] font-bold text-slate-500">تكلفة هذا التصليح</p>
               <p className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                {formatRiyal(activeRepair.totalCost)} ريال
+                {formatRiyal(activeRepair.totalCost)} {currencyUnit}
               </p>
             </div>
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
               <p className="text-[11px] font-bold text-[#1A7F4B]">المستلم لهذا الجهاز</p>
               <p className="text-sm sm:text-base font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
-                {formatRiyal(Math.max(0, directRepairPaid))} ريال
+                {formatRiyal(Math.max(0, directRepairPaid))} {currencyUnit}
               </p>
             </div>
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
               <p className="text-[11px] font-bold text-slate-500">إجمالي حساب الزبون</p>
               <p className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                {formatRiyal(ledger?.totalDebt ?? activeRepair.totalCost)} ريال
+                {formatRiyal(ledger?.totalDebt ?? activeRepair.totalCost)} {currencyUnit}
               </p>
             </div>
             <div
@@ -558,7 +560,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                 }`}
               >
                 {customerRemaining > 0
-                  ? `${formatRiyal(customerRemaining)} ريال`
+                  ? `${formatRiyal(customerRemaining)} ${currencyUnit}`
                   : 'مسدد (0)'}
               </p>
             </div>
@@ -573,7 +575,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                 القطع المستخدمة ({activeRepair.partsUsed.length})
               </h3>
               <p className="text-xs font-semibold text-slate-500 tabular-nums">
-                إجمالي القطع: {formatRiyal(activeRepair.partsTotal)} ريال
+                إجمالي القطع: {formatRiyal(activeRepair.partsTotal)} {currencyUnit}
               </p>
             </div>
 
@@ -606,11 +608,11 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                     </p>
                     <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
                       الكمية: {part.quantity} {part.unit} × سعر القطعة{' '}
-                      {formatRiyal(part.appliedSellPrice)} ريال
+                      {formatRiyal(part.appliedSellPrice)} {currencyUnit}
                     </p>
                   </div>
                   <span className="text-sm font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
-                    {formatRiyal(part.totalSelling)} ريال
+                    {formatRiyal(part.totalSelling)} {currencyUnit}
                   </span>
                 </div>
               ))}
@@ -627,7 +629,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="block text-xs font-extrabold text-slate-700">
-                أجرة الإصلاح (ريال)
+                أجرة الإصلاح ({currencyUnit})
               </label>
               <input
                 type="number"
@@ -666,7 +668,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                 activeRepair.partsTotal +
                   (Number(toAsciiDigits(feeDraft)) || 0)
               )}{' '}
-              ريال
+              {currencyUnit}
             </div>
           </div>
 
@@ -833,7 +835,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                     }`}
                   >
                     {v.amount > 0 ? '+' : ''}
-                    {formatRiyal(v.amount)} ريال
+                    {formatRiyal(v.amount)} {currencyUnit}
                   </span>
                 </button>
               ))}
@@ -1063,7 +1065,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
 
                 <div className="text-left shrink-0">
                   <p className="text-base font-extrabold text-slate-900 tabular-nums">
-                    {formatRiyal(repair.totalCost)} ريال
+                    {formatRiyal(repair.totalCost)} {currencyUnit}
                   </p>
                   <span className="text-[11px] font-bold text-[#1A7F4B]">
                     فتح ورقة التصليح
@@ -1305,7 +1307,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                         <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
                           {part.quantity} {part.product.unit} ×{' '}
                           {formatRiyal(part.appliedSellPrice)} ={' '}
-                          {formatRiyal(part.appliedSellPrice * part.quantity)} ريال
+                          {formatRiyal(part.appliedSellPrice * part.quantity)} {currencyUnit}
                         </p>
                       </div>
                       <button
@@ -1328,20 +1330,21 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
                   <label className="block text-[11px] font-extrabold text-slate-700">
-                    سعر القطع (ريال)
+                    سعر القطع ({currencyUnit})
                   </label>
                   <div className="min-h-[46px] px-3 rounded-xl bg-white border border-slate-200 flex items-center text-sm font-extrabold text-slate-800 tabular-nums">
-                    {formatRiyal(intakePartsTotal)} ريال
+                    {formatRiyal(intakePartsTotal)} {currencyUnit}
                   </div>
                 </div>
                 <div className="space-y-1">
                   <label className="block text-[11px] font-extrabold text-slate-700">
-                    أجرة الإصلاح (ريال)
+                    أجرة الإصلاح ({currencyUnit})
                   </label>
                   <input
                     type="number"
-                    inputMode="numeric"
+                    inputMode="decimal"
                     min={0}
+                    step="any"
                     value={intakeRepairFeeStr}
                     onChange={(e) => setIntakeRepairFeeStr(e.target.value)}
                     placeholder="0"
@@ -1353,7 +1356,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
               <div className="flex items-center justify-between pt-2 border-t border-emerald-200 text-sm font-extrabold text-[#1A7F4B]">
                 <span>الإجمالي المعتمد:</span>
                 <span className="text-lg tabular-nums">
-                  {formatRiyal(intakeTotalEstimate)} ريال
+                  {formatRiyal(intakeTotalEstimate)} {currencyUnit}
                 </span>
               </div>
             </div>

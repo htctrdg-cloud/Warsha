@@ -8,7 +8,7 @@ import {
   Plus,
   ArrowRight,
 } from 'lucide-react';
-import { Product, formatRiyal } from '../types';
+import { Product, formatRiyal, getCurrencyUnit } from '../types';
 import { findProductMatches, normalizeArabicText, toAsciiDigits } from '../lib/smartPurchaseParser';
 import { makeSafeId } from '../services/shopStore';
 
@@ -66,6 +66,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
   onConfirmPart,
   onClose,
 }) => {
+  const currencyUnit = getCurrencyUnit();
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<'spare_part' | 'all'>('spare_part');
   const [groupFilter, setGroupFilter] = useState<string>('الكل');
@@ -415,11 +416,11 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                       {!isAccountantMode && (
                         <>
                           {' · '}الشراء:{' '}
-                          {cand.costPrice !== null ? `${formatRiyal(cand.costPrice)} ريال` : '—'}
+                          {cand.costPrice !== null ? `${formatRiyal(cand.costPrice)} ${currencyUnit}` : '—'}
                         </>
                       )}{' '}
                       · البيع المقترح:{' '}
-                      {cand.sellingPrice !== null ? `${formatRiyal(cand.sellingPrice)} ريال` : '—'}
+                      {cand.sellingPrice !== null ? `${formatRiyal(cand.sellingPrice)} ${currencyUnit}` : '—'}
                     </p>
                   </div>
                   <span className="px-2.5 py-1 rounded-xl bg-[#1A7F4B] text-white text-xs font-extrabold shrink-0">
@@ -466,7 +467,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                     <p className="text-[11px] font-bold text-slate-500">سعر الشراء</p>
                     <p className="text-sm font-extrabold text-slate-900 tabular-nums mt-0.5">
                       {selectedProduct.costPrice !== null
-                        ? `${formatRiyal(selectedProduct.costPrice)} ريال`
+                        ? `${formatRiyal(selectedProduct.costPrice)} ${currencyUnit}`
                         : 'غير مسجل'}
                     </p>
                   </div>
@@ -475,7 +476,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                   <p className="text-[11px] font-bold text-[#1A7F4B]">سعر البيع المقترح</p>
                   <p className="text-sm font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
                     {selectedProduct.sellingPrice !== null
-                      ? `${formatRiyal(selectedProduct.sellingPrice)} ريال`
+                      ? `${formatRiyal(selectedProduct.sellingPrice)} ${currencyUnit}`
                       : 'غير مسجل'}
                   </p>
                 </div>
@@ -504,13 +505,14 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-extrabold text-slate-700">
-                  سعر القطعة للتصليح (ريال) *
+                  سعر القطعة للتصليح ({currencyUnit}) *
                 </label>
                 <input
                   type="number"
-                  inputMode="numeric"
+                  inputMode="decimal"
                   required
                   min={0}
+                  step="any"
                   value={priceStr}
                   onChange={(e) => {
                     setFormError(null);
@@ -526,7 +528,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs font-extrabold">
                 <span className="text-[#1A7F4B]">إجمالي هذه القطعة على الزبون:</span>
                 <span className="text-base text-[#1A7F4B] tabular-nums">
-                  {formatRiyal((Number(priceStr) || 0) * (Number(qtyStr) || 0))} ريال
+                  {formatRiyal((Number(priceStr) || 0) * (Number(qtyStr) || 0))} {currencyUnit}
                 </span>
               </div>
             )}

@@ -21,6 +21,7 @@ import {
   formatArabicDate,
   formatArabicTime,
   formatRiyal,
+  getCurrencyUnit,
   getPaymentMethodLabel,
   isWalletPayment,
 } from '../types';
@@ -61,6 +62,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
   onArchiveCustomer,
   onToggleBlockCustomer,
 }) => {
+  const currencyUnit = getCurrencyUnit();
   const [filter, setFilter] = useState<DebtFilter>('all');
   const [payTarget, setPayTarget] = useState<Customer | null>(null);
   const [payAmount, setPayAmount] = useState('');
@@ -163,9 +165,9 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
     }
     if (amt > remainingDebt) {
       setPayError(
-        `المبلغ المدخل (${formatRiyal(amt)} ريال) أكبر من باقي الدين (${formatRiyal(
+        `المبلغ المدخل (${formatRiyal(amt)} ${currencyUnit}) أكبر من باقي الدين (${formatRiyal(
           remainingDebt
-        )} ريال) — لا يسمح أن يكون باقي عليه بالسالب`
+        )} ${currencyUnit}) — لا يسمح أن يكون باقي عليه بالسالب`
       );
       return;
     }
@@ -184,7 +186,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <p className="text-xs font-bold text-slate-500">إجمالي الديون عليك</p>
           <p className="text-2xl font-extrabold text-red-600 tabular-nums mt-1">
-            {formatRiyal(totals.totalDebtSum)} <span className="text-sm font-bold">ريال</span>
+            {formatRiyal(totals.totalDebtSum)} <span className="text-sm font-bold">{currencyUnit}</span>
           </p>
         </div>
 
@@ -192,7 +194,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
           <div className="bg-[#1A7F4B] text-white rounded-[16px] p-4 shadow-[0_2px_12px_rgba(26,127,75,0.2)]">
             <p className="text-xs font-bold text-white/90">لو سددوا كلهم، ربحك بيكون</p>
             <p className="text-2xl font-extrabold tabular-nums mt-1">
-              {formatRiyal(totals.expectedProfitFromDebts)} <span className="text-sm font-bold">ريال</span>
+              {formatRiyal(totals.expectedProfitFromDebts)} <span className="text-sm font-bold">{currencyUnit}</span>
             </p>
           </div>
         )}
@@ -281,19 +283,19 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                     <div className="bg-slate-50 rounded-xl p-2">
                       <p className="text-[11px] font-bold text-slate-500">إجمالي الدين</p>
                       <p className="text-xs sm:text-sm font-extrabold text-slate-900 tabular-nums mt-0.5">
-                        {formatRiyal(ledger.totalDebt)} ريال
+                        {formatRiyal(ledger.totalDebt)} {currencyUnit}
                       </p>
                     </div>
                     <div className="bg-emerald-50 rounded-xl p-2">
                       <p className="text-[11px] font-bold text-[#1A7F4B]">إجمالي المدفوع</p>
                       <p className="text-xs sm:text-sm font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
-                        {formatRiyal(ledger.totalPaid)} ريال
+                        {formatRiyal(ledger.totalPaid)} {currencyUnit}
                       </p>
                     </div>
                     <div className="bg-emerald-50 rounded-xl p-2">
                       <p className="text-[11px] font-bold text-[#1A7F4B]">باقي عليه</p>
                       <p className="text-xs sm:text-sm font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
-                        0 ريال
+                        0 {currencyUnit}
                       </p>
                     </div>
                   </div>
@@ -341,7 +343,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                                   </p>
                                 </div>
                                 <span className={`font-extrabold tabular-nums shrink-0 ${v.amount < 0 ? 'text-red-600' : 'text-[#1A7F4B]'}`}>
-                                  {formatRiyal(v.amount)} ريال
+                                  {formatRiyal(v.amount)} {currencyUnit}
                                 </span>
                               </div>
                             ))}
@@ -362,7 +364,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                                   </p>
                                 </div>
                                 <span className="font-extrabold text-[#1A7F4B] tabular-nums shrink-0">
-                                  {formatRiyal(pay.amount)} ريال
+                                  {formatRiyal(pay.amount)} {currencyUnit}
                                 </span>
                               </div>
                             ))}
@@ -387,7 +389,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                                 </p>
                               </div>
                               <span className="font-extrabold text-slate-700 tabular-nums shrink-0">
-                                {formatRiyal(r.totalCost)} ريال
+                                {formatRiyal(r.totalCost)} {currencyUnit}
                               </span>
                             </div>
                           ))}
@@ -405,7 +407,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                                 </p>
                               </div>
                               <span className="font-extrabold text-slate-700 tabular-nums shrink-0">
-                                {formatRiyal(s.remaining)} ريال
+                                {formatRiyal(s.remaining)} {currencyUnit}
                               </span>
                             </div>
                           ))}
@@ -458,7 +460,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
 
                   <div className="text-left shrink-0">
                     <p className="text-xl font-extrabold text-red-600 tabular-nums">
-                      {formatRiyal(remainingDebt)} ريال
+                      {formatRiyal(remainingDebt)} {currencyUnit}
                     </p>
                     <span className="text-xs font-bold text-slate-500">باقي عليه</span>
                   </div>
@@ -468,13 +470,13 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500 font-bold">إجمالي الدين:</span>
                     <span className="font-extrabold text-slate-900 tabular-nums">
-                      {formatRiyal(ledger.totalDebt)} ريال
+                      {formatRiyal(ledger.totalDebt)} {currencyUnit}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-[#1A7F4B] font-bold">المدفوع:</span>
                     <span className="font-extrabold text-[#1A7F4B] tabular-nums">
-                      {formatRiyal(ledger.totalPaid)} ريال
+                      {formatRiyal(ledger.totalPaid)} {currencyUnit}
                     </span>
                   </div>
                 </div>
@@ -566,7 +568,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
             <h3 className="text-lg font-extrabold text-slate-900">مسامحة الدين</h3>
             <p className="text-base font-bold text-slate-700 leading-relaxed">
               هل تريد تصفير دين <span className="text-[#1A7F4B]">{forgiveTarget.name}</span> (
-              {formatRiyal(forgiveTarget.totalDebt)} ريال) وتسجيله &quot;سامحته لوجه الله&quot;؟
+              {formatRiyal(forgiveTarget.totalDebt)} {currencyUnit}) وتسجيله &quot;سامحته لوجه الله&quot;؟
             </p>
             <div className="grid grid-cols-2 gap-3">
               <button

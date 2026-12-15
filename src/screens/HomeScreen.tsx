@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import {
   Customer,
+  CurrencyCode,
+  CURRENCIES,
   Payment,
   Product,
   Purchase,
@@ -30,6 +32,7 @@ import {
   formatArabicFullDate,
   formatArabicTime,
   formatRiyal,
+  getCurrencyUnit,
   getPaymentMethodShort,
   isWalletPayment,
   isWithinDays,
@@ -52,6 +55,8 @@ export interface SavePurchasePayload {
 
 interface HomeScreenProps {
   isAccountantMode?: boolean;
+  currency?: CurrencyCode;
+  onChangeCurrency?: (currency: CurrencyCode) => void;
   sales: Sale[];
   customers: Customer[];
   products: Product[];
@@ -78,6 +83,8 @@ interface PurchaseConfirmationBanner {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   isAccountantMode = false,
+  currency = 'YER',
+  onChangeCurrency,
   sales,
   customers,
   products,
@@ -94,6 +101,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onCloseDay,
   onAddPurchase,
 }) => {
+  const currencyUnit = getCurrencyUnit(currency);
   const [salesFilter, setSalesFilter] = useState<'all' | 'cash' | 'wallet'>('all');
   const [showCloseDayModal, setShowCloseDayModal] = useState(false);
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
@@ -368,6 +376,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Currency Switcher Bar */}
+      <div className="bg-white rounded-[16px] px-3.5 py-2.5 shadow-[0_2px_8px_rgba(0,0,0,0.03)] border border-slate-200/80 flex items-center justify-between gap-2">
+        <span className="text-xs font-extrabold text-slate-600 shrink-0">العملة:</span>
+        {!isAccountantMode && onChangeCurrency ? (
+          <div className="grid grid-cols-3 gap-1.5 flex-1 max-w-[260px]">
+            {CURRENCIES.map((cur) => {
+              const active = currency === cur.code;
+              return (
+                <button
+                  key={cur.code}
+                  type="button"
+                  onClick={() => onChangeCurrency(cur.code)}
+                  className={`min-h-[34px] px-2 rounded-[10px] text-xs font-extrabold transition-colors ${
+                    active
+                      ? 'bg-[#1A7F4B] text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {cur.buttonLabel}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <span className="text-xs font-extrabold text-[#1A7F4B] bg-emerald-50 px-3 py-1 rounded-[10px]">
+            {currencyUnit}
+          </span>
+        )}
+      </div>
+
       {/* Top Cards: بعت اليوم · ربحك اليوم · اشتريت اليوم · ديون (Accountant sees only ديون) */}
       <div
         className={`grid ${
@@ -382,7 +420,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <span className="text-lg sm:text-2xl font-extrabold text-slate-900 tabular-nums block truncate">
                   {formatRiyal(stats.soldToday)}
                 </span>
-                <span className="text-[11px] text-slate-500 font-semibold">ريال يمني</span>
+                <span className="text-[11px] text-slate-500 font-semibold">{currencyUnit}</span>
               </div>
             </div>
 
@@ -392,7 +430,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <span className="text-lg sm:text-2xl font-extrabold tabular-nums block truncate">
                   {formatRiyal(stats.profitToday)}
                 </span>
-                <span className="text-[11px] text-white/85 font-semibold">ريال يمني</span>
+                <span className="text-[11px] text-white/85 font-semibold">{currencyUnit}</span>
               </div>
             </div>
 
@@ -441,7 +479,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <div className="flex items-center gap-2 text-emerald-900">
               <CheckCircle2 className="w-5 h-5 text-[#1A7F4B] shrink-0" />
               <p className="text-sm font-extrabold">
-                تم حفظ المشتريات بمبلغ {formatRiyal(lastSavedBanner.amount)} ريال
+                تم حفظ المشتريات بمبلغ {formatRiyal(lastSavedBanner.amount)} {currencyUnit}
               </p>
             </div>
             <button
@@ -578,35 +616,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <p className="text-xs font-bold text-slate-500">استلمت نقد</p>
           <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-            {formatRiyal(stats.receivedCash)} <span className="text-xs font-semibold text-slate-500">ريال</span>
+            {formatRiyal(stats.receivedCash)} <span className="text-xs font-semibold text-slate-500">{currencyUnit}</span>
           </p>
         </div>
 
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <p className="text-xs font-bold text-slate-500">استلمت عبر جيب</p>
           <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-            {formatRiyal(stats.receivedJeeb)} <span className="text-xs font-semibold text-slate-500">ريال</span>
+            {formatRiyal(stats.receivedJeeb)} <span className="text-xs font-semibold text-slate-500">{currencyUnit}</span>
           </p>
         </div>
 
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <p className="text-xs font-bold text-slate-500">استلمت عبر ون كاش</p>
           <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-            {formatRiyal(stats.receivedOneCash)} <span className="text-xs font-semibold text-slate-500">ريال</span>
+            {formatRiyal(stats.receivedOneCash)} <span className="text-xs font-semibold text-slate-500">{currencyUnit}</span>
           </p>
         </div>
 
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <p className="text-xs font-bold text-slate-500">استلمت عبر الكريمي جوالي</p>
           <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-            {formatRiyal(stats.receivedKuraimi)} <span className="text-xs font-semibold text-slate-500">ريال</span>
+            {formatRiyal(stats.receivedKuraimi)} <span className="text-xs font-semibold text-slate-500">{currencyUnit}</span>
           </p>
         </div>
 
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <p className="text-xs font-bold text-slate-500">باقي ديون على الزبائن</p>
           <p className="text-lg font-extrabold text-red-600 tabular-nums mt-1">
-            {formatRiyal(stats.totalDebt)} <span className="text-xs font-semibold text-red-600/80">ريال</span>
+            {formatRiyal(stats.totalDebt)} <span className="text-xs font-semibold text-red-600/80">{currencyUnit}</span>
           </p>
         </div>
 
@@ -614,7 +652,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
             <p className="text-xs font-bold text-slate-500">ربحك هذا الأسبوع</p>
             <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-              {formatRiyal(stats.profitWeek)} <span className="text-xs font-semibold text-[#1A7F4B]/80">ريال</span>
+              {formatRiyal(stats.profitWeek)} <span className="text-xs font-semibold text-[#1A7F4B]/80">{currencyUnit}</span>
             </p>
           </div>
         )}
@@ -626,7 +664,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
           <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
             {formatRiyal(openDayContext.closingCashBalance)}{' '}
-            <span className="text-xs font-semibold text-slate-500">ريال</span>
+            <span className="text-xs font-semibold text-slate-500">{currencyUnit}</span>
           </p>
           <p className="text-[10.5px] font-semibold text-slate-500 tabular-nums mt-0.5">
             مرحّل من السابق: {formatRiyal(openDayContext.openingCashBalance)}
@@ -639,7 +677,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-500">ربحك هذا الشهر</p>
                 <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                  {formatRiyal(stats.profitMonth)} <span className="text-xs font-semibold text-[#1A7F4B]/80">ريال</span>
+                  {formatRiyal(stats.profitMonth)} <span className="text-xs font-semibold text-[#1A7F4B]/80">{currencyUnit}</span>
                 </p>
               </div>
               <button
@@ -741,7 +779,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
                   <div className="text-left shrink-0">
                     <p className="text-base font-extrabold text-slate-900 tabular-nums">
-                      {formatRiyal(sale.totalSelling)} ريال
+                      {formatRiyal(sale.totalSelling)} {currencyUnit}
                     </p>
                     {sale.remaining > 0 ? (
                       <p className="text-xs font-bold text-red-600 tabular-nums">
@@ -813,7 +851,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <form onSubmit={handleStartPurchase} className="space-y-4">
                     <div className="space-y-1.5">
                       <label className="block text-sm font-bold text-slate-700">
-                        المبلغ الإجمالي (ريال) *
+                        المبلغ الإجمالي ({currencyUnit}) *
                       </label>
                       <input
                         type="text"
@@ -863,7 +901,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <span>
                         قطعة {currentItemIndex + 1} من {parsedItems.length}
                       </span>
-                      <span>المبلغ: {formatRiyal(parsedAmount)} ريال</span>
+                      <span>المبلغ: {formatRiyal(parsedAmount)} {currencyUnit}</span>
                     </div>
 
                     <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl px-3.5 py-2.5">
@@ -1068,7 +1106,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <div className="flex items-center gap-2 text-[#1A7F4B]">
                         <CheckCircle2 className="w-6 h-6 shrink-0" />
                         <p className="text-base font-extrabold text-slate-900">
-                          تم حفظ المشتريات ({formatRiyal(lastSavedBanner.amount)} ريال)
+                          تم حفظ المشتريات ({formatRiyal(lastSavedBanner.amount)} {currencyUnit})
                         </p>
                       </div>
 
@@ -1138,7 +1176,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-700">إجمالي مشتريات اليوم</span>
                   <span className="text-base font-extrabold text-[#1A7F4B] tabular-nums">
-                    {formatRiyal(stats.purchasedToday)} ريال
+                    {formatRiyal(stats.purchasedToday)} {currencyUnit}
                   </span>
                 </div>
 
@@ -1158,7 +1196,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-base font-extrabold text-slate-900 tabular-nums">
-                            {formatRiyal(p.amount)} ريال
+                            {formatRiyal(p.amount)} {currencyUnit}
                           </span>
                           <span className="text-[11px] font-bold text-slate-500">
                             {formatArabicDate(p.date)} · {formatArabicTime(p.date)}
@@ -1229,21 +1267,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <p className="text-xs font-bold text-slate-500">إجمالي البيع</p>
                     <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
                       {formatRiyal(openDayContext.totalSales)}{' '}
-                      <span className="text-xs font-semibold">ريال</span>
+                      <span className="text-xs font-semibold">{currencyUnit}</span>
                     </p>
                   </div>
                   <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5">
                     <p className="text-xs font-bold text-[#1A7F4B]">إجمالي الربح</p>
                     <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
                       {formatRiyal(openDayContext.totalProfit)}{' '}
-                      <span className="text-xs font-semibold">ريال</span>
+                      <span className="text-xs font-semibold">{currencyUnit}</span>
                     </p>
                   </div>
                   <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
                     <p className="text-xs font-bold text-slate-500">إجمالي المشتريات</p>
                     <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
                       {formatRiyal(openDayContext.totalPurchases)}{' '}
-                      <span className="text-xs font-semibold">ريال</span>
+                      <span className="text-xs font-semibold">{currencyUnit}</span>
                     </p>
                   </div>
                 </>
@@ -1267,21 +1305,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
                 <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums">
                   {formatRiyal(openDayContext.totalDebtCollected)}{' '}
-                  <span className="text-xs font-semibold">ريال</span>
+                  <span className="text-xs font-semibold">{currencyUnit}</span>
                 </p>
               </div>
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
                 <p className="text-[11px] font-bold text-slate-500">رصيد الصندوق الافتتاحي</p>
                 <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
                   {formatRiyal(openDayContext.openingCashBalance)}{' '}
-                  <span className="text-[11px] font-semibold">ريال</span>
+                  <span className="text-[11px] font-semibold">{currencyUnit}</span>
                 </p>
               </div>
               <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5">
                 <p className="text-[11px] font-bold text-[#1A7F4B]">رصيد الصندوق المرحّل</p>
                 <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums mt-1">
                   {formatRiyal(openDayContext.closingCashBalance)}{' '}
-                  <span className="text-[11px] font-semibold">ريال</span>
+                  <span className="text-[11px] font-semibold">{currencyUnit}</span>
                 </p>
               </div>
             </div>

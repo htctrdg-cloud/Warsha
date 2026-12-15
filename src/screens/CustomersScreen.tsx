@@ -28,6 +28,7 @@ import {
   formatArabicFullDate,
   formatArabicTime,
   formatRiyal,
+  getCurrencyUnit,
   getPaymentMethodLabel,
   getPaymentMethodShort,
   isWalletPayment,
@@ -92,6 +93,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
   onReverseVoucher,
   onOpenRepair,
 }) => {
+  const currencyUnit = getCurrencyUnit();
   const [query, setQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [newName, setNewName] = useState('');
@@ -238,9 +240,9 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
     }
     if (amt > remainingDebt) {
       setPayError(
-        `المبلغ المدخل (${formatRiyal(amt)} ريال) أكبر من باقي الدين (${formatRiyal(
+        `المبلغ المدخل (${formatRiyal(amt)} ${currencyUnit}) أكبر من باقي الدين (${formatRiyal(
           remainingDebt
-        )} ريال) — لا يسمح أن يكون باقي عليه بالسالب`
+        )} ${currencyUnit}) — لا يسمح أن يكون باقي عليه بالسالب`
       );
       return;
     }
@@ -319,13 +321,13 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
             <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-3.5">
               <p className="text-xs font-bold text-slate-500">إجمالي الدين</p>
               <p className="text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums mt-1">
-                {formatRiyal(selectedLedger.totalDebt)} ريال
+                {formatRiyal(selectedLedger.totalDebt)} {currencyUnit}
               </p>
             </div>
             <div className="rounded-[14px] bg-emerald-50 border border-emerald-200 p-3.5">
               <p className="text-xs font-bold text-[#1A7F4B]">إجمالي المدفوع</p>
               <p className="text-lg sm:text-xl font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                {formatRiyal(selectedLedger.totalPaid)} ريال
+                {formatRiyal(selectedLedger.totalPaid)} {currencyUnit}
               </p>
             </div>
             <div
@@ -350,15 +352,15 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                 }`}
               >
                 {remainingDebt > 0
-                  ? `${formatRiyal(remainingDebt)} ريال`
-                  : '0 ريال (مسدد)'}
+                  ? `${formatRiyal(remainingDebt)} ${currencyUnit}`
+                  : `0 ${currencyUnit} (مسدد)`}
               </p>
             </div>
             {!isAccountantMode && (
               <div className="rounded-[14px] bg-[#1A7F4B]/10 p-3.5">
                 <p className="text-xs font-bold text-[#1A7F4B]">ربحت منه</p>
                 <p className="text-lg sm:text-xl font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                  {formatRiyal(customerHistory.totalProfitFromCustomer)} ريال
+                  {formatRiyal(customerHistory.totalProfitFromCustomer)} {currencyUnit}
                 </p>
               </div>
             )}
@@ -621,7 +623,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                       }`}
                     >
                       {v.amount > 0 ? '+' : ''}
-                      {formatRiyal(v.amount)} ريال
+                      {formatRiyal(v.amount)} {currencyUnit}
                     </span>
                   </button>
                 ))}
@@ -634,8 +636,8 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                     <div className="min-w-0 space-y-0.5">
                       <p className="text-sm font-extrabold text-[#1A7F4B]">
                         {pay.isForgiven
-                          ? `سامحته بمبلغ ${formatRiyal(pay.amount)} ريال`
-                          : `دفع ${formatRiyal(pay.amount)} ريال (${getPaymentMethodLabel(
+                          ? `سامحته بمبلغ ${formatRiyal(pay.amount)} ${currencyUnit}`
+                          : `دفع ${formatRiyal(pay.amount)} ${currencyUnit} (${getPaymentMethodLabel(
                               pay.paymentMethod
                             )})`}
                       </p>
@@ -647,7 +649,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                       )}
                     </div>
                     <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-[#1A7F4B] text-xs font-extrabold tabular-nums shrink-0">
-                      +{formatRiyal(pay.amount)} ريال
+                      +{formatRiyal(pay.amount)} {currencyUnit}
                     </span>
                   </div>
                 ))}
@@ -697,7 +699,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                         </div>
                       </div>
                       <span className="text-sm font-extrabold text-slate-900 tabular-nums shrink-0">
-                        {formatRiyal(r.totalCost)} ريال
+                        {formatRiyal(r.totalCost)} {currencyUnit}
                       </span>
                     </button>
                   );
@@ -734,7 +736,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                     </div>
                     <div className="text-left shrink-0 tabular-nums">
                       <p className="text-sm font-extrabold text-slate-900">
-                        {formatRiyal(s.totalSelling)} ريال
+                        {formatRiyal(s.totalSelling)} {currencyUnit}
                       </p>
                       <p className="text-xs font-bold text-slate-500">
                         {s.remaining > 0
@@ -897,7 +899,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                   {ledger.remainingDebt > 0 ? (
                     <>
                       <p className="text-base font-extrabold text-red-600 tabular-nums">
-                        {formatRiyal(ledger.remainingDebt)} ريال
+                        {formatRiyal(ledger.remainingDebt)} {currencyUnit}
                       </p>
                       <span className="text-xs font-bold text-red-600/80">باقي عليه</span>
                     </>
@@ -990,6 +992,7 @@ export const PaymentSheet: React.FC<PaymentSheetProps> = ({
   onClose,
   onSubmit,
 }) => {
+  const currencyUnit = getCurrencyUnit();
   const effectiveRemaining = Math.max(0, remainingDebt ?? customer.totalDebt);
   const numericAmount = Number(payAmount);
   const isOverPaying =
@@ -1005,7 +1008,7 @@ export const PaymentSheet: React.FC<PaymentSheetProps> = ({
           <div>
             <h3 className="text-lg font-extrabold text-slate-900">سداد دين: {customer.name}</h3>
             <p className="text-xs font-bold text-red-600 tabular-nums">
-              باقي عليه: {formatRiyal(effectiveRemaining)} ريال
+              باقي عليه: {formatRiyal(effectiveRemaining)} {currencyUnit}
             </p>
           </div>
           <button
@@ -1019,7 +1022,7 @@ export const PaymentSheet: React.FC<PaymentSheetProps> = ({
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <label className="block text-sm font-bold text-slate-700">كم دفع؟ (ريال)</label>
+            <label className="block text-sm font-bold text-slate-700">كم دفع؟ ({currencyUnit})</label>
             {effectiveRemaining > 0 && (
               <button
                 type="button"
@@ -1032,9 +1035,10 @@ export const PaymentSheet: React.FC<PaymentSheetProps> = ({
           </div>
           <input
             type="number"
-            inputMode="numeric"
+            inputMode="decimal"
             required
-            min={1}
+            min={0.01}
+            step="any"
             max={effectiveRemaining > 0 ? effectiveRemaining : undefined}
             value={payAmount}
             onChange={(e) => setPayAmount(e.target.value)}
@@ -1051,9 +1055,9 @@ export const PaymentSheet: React.FC<PaymentSheetProps> = ({
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
               {errorMessage ||
-                `تنبيه: المبلغ المدخل (${formatRiyal(numericAmount)} ريال) أكبر من باقي الدين (${formatRiyal(
+                `تنبيه: المبلغ المدخل (${formatRiyal(numericAmount)} ${currencyUnit}) أكبر من باقي الدين (${formatRiyal(
                   effectiveRemaining
-                )} ريال) — لا يمكن أن يصبح باقي عليه بالسالب.`}
+                )} ${currencyUnit}) — لا يمكن أن يصبح باقي عليه بالسالب.`}
             </span>
           </div>
         )}

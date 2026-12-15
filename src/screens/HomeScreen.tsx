@@ -96,7 +96,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const [salesFilter, setSalesFilter] = useState<'all' | 'cash' | 'wallet'>('all');
   const [showCloseDayModal, setShowCloseDayModal] = useState(false);
-  const [dayClosedNotice, setDayClosedNotice] = useState<string | null>(null);
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
   const [purchaseTab, setPurchaseTab] = useState<'register' | 'history'>('register');
 
@@ -483,23 +482,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               تم تجاهل: {lastSavedBanner.ignoredItems.join('، ')}
             </p>
           )}
-        </div>
-      )}
-
-      {dayClosedNotice && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-[16px] p-3.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[#1A7F4B]">
-            <CheckCircle2 className="w-5 h-5 shrink-0" />
-            <p className="text-xs sm:text-sm font-extrabold text-emerald-950">{dayClosedNotice}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDayClosedNotice(null)}
-            aria-label="إغلاق التنبيه"
-            className="text-emerald-700 p-1"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
       )}
 
@@ -1305,7 +1287,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-bold text-amber-900 leading-relaxed">
-              عند الإقفال سيُحفظ اليوم في السجل بتاريخه، ويُرحّل رصيد الصندوق لليوم التالي، وتبدأ كروت اليوم من صفر، وتبقى كميات &quot;قطع الغيار&quot; وأجهزة التصليح المفتوحة كما هي.
+              عند الإقفال سيُحفظ اليوم في السجل بتاريخه، وتُحفظ نسخة احتياطية (باك أب) تلقائياً في جهازك، ويُرحّل رصيد الصندوق لليوم التالي، وتبدأ كروت اليوم من صفر، وتبقى كميات &quot;قطع الغيار&quot; وأجهزة التصليح المفتوحة كما هي.
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -1314,9 +1296,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onClick={() => {
                   onCloseDay();
                   setShowCloseDayModal(false);
-                  setDayClosedNotice(
-                    'تم إقفال اليوم وحفظه في السجل، وصُفرت كروت اليوم لبداية يوم جديد.'
-                  );
                 }}
                 className="min-h-[52px] rounded-[14px] bg-[#1A7F4B] text-white font-extrabold text-sm active:scale-[0.98]"
               >

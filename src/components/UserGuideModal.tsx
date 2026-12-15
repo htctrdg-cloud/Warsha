@@ -15,9 +15,13 @@ import {
   BookOpen,
   ShieldCheck,
   ReceiptText,
+  Printer,
+  UserCheck,
+  MessageCircle,
+  HardDriveDownload,
 } from 'lucide-react';
 
-type GuideSectionId = 'repairs' | 'purchases' | 'parts' | 'close_day';
+type GuideSectionId = 'repairs' | 'purchases' | 'parts' | 'close_day' | 'permissions';
 
 interface GuideChapter {
   id: GuideSectionId;
@@ -34,23 +38,23 @@ interface GuideChapter {
 const GUIDE_CHAPTERS: GuideChapter[] = [
   {
     id: 'repairs',
-    title: 'استلام جهاز للتصليح ومتابعة حالته',
+    title: 'استلام جهاز للتصليح وطباعة الملصق',
     shortTitle: 'التصليح',
-    badgeText: 'رقم متابعة + قطع غيار + ضمان',
+    badgeText: 'رقم متابعة + ملصق حراري + ضمان',
     summary:
-      'سجل كل جهاز مستلم بالاسم ورقم الجوال ونوع الجهاز والعطل وأجرة اليد، وأضف قطع الغيار والضمان ثم حوّل حالته إلى جاهز أو مُسلّم وأصدر سند قبض بالواتساب.',
+      'سجل كل جهاز مستلم بالاسم ورقم التلفون والموديل والمواصفات والرقم التسلسلي والعطل وأجرة الإصلاح، واطبع ملصق الجهاز للصقه عليه ثم تابع حالته وأصدر سند قبض.',
     steps: [
       {
-        title: '1. افتح "التصليح" واضغط استلام جهاز',
-        caption: 'أدخل بيانات الزبون ونوع الجهاز (إنفرتر، مضخة، مكيف...) والعطل وتكلفة التصليح.',
+        title: '1. أدخل بيانات الجهاز والرقم التسلسلي',
+        caption: 'اختر الصنف، وأدخل "الموديل والمواصفات" و"الرقم التسلسلي" والعطل وتاريخ الاستلام وأجرة الإصلاح.',
       },
       {
-        title: '2. ركّب قطع الغيار وحدد الضمان',
-        caption: 'اختر القطع من مخزون قطع الغيار فتُخصم تلقائياً، أو فعّل الضمان (أسبوع، شهر...).',
+        title: '2. طباعة ملصق الجهاز وتركيب القطع',
+        caption: 'اضغط "ملصق الجهاز" لطباعة ملصق حراري برقم المتابعة واسم الزبون ومواصفات الجهاز والرقم التسلسلي، وأضف القطع والضمان.',
       },
       {
         title: '3. جاهز للتسليم وإصدار سند قبض',
-        caption: 'عند انتهاء الصيانة غيّر الحالة إلى جاهز أو مُسلّم، وسجل السداد بسند قبض مرقّم.',
+        caption: 'عند انتهاء الصيانة غيّر الحالة إلى جاهز أو مُسلّم، وسجل السداد بسند قبض مرقّم وأرسل إشعار واتساب.',
       },
     ],
   },
@@ -86,11 +90,11 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
     shortTitle: 'قطع الغيار',
     badgeText: 'تسعير + مخزون + بيع مباشر',
     summary:
-      'من شاشة "قطع الغيار" يمكنك إضافة قطع جديدة أو تعديل اسم وسعر أي قطعة بضغطة واحدة، كما يمكنك بيع أي قطعة مباشرة لزبون من شاشة "بيع قطعة".',
+      'من شاشة "قطع الغيار" يمكنك إضافة قطع جديدة أو تعديل أو حذف أي قطعة بضغطة، كما يمكنك البيع المباشر لزبون من زر "بيع قطعة غيار مباشرة" في الرئيسية.',
     steps: [
       {
-        title: '1. افتح تبويب "قطع الغيار"',
-        caption: 'ابحث عن القطعة أو استعرض القطع المتوفرة والناقصة في مخزون ورشتك.',
+        title: '1. افتح تبويب "قطع الغيار" أو البيع من الرئيسية',
+        caption: 'ابحث عن القطعة في المخزون، أو اضغط "بيع قطعة غيار مباشرة" من الشاشة الرئيسية.',
       },
       {
         title: '2. تعديل اسم القطعة أو سعرها',
@@ -104,23 +108,45 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
   },
   {
     id: 'close_day',
-    title: 'الإقفال اليدوي لليوم والسجل',
-    shortTitle: 'اقفال اليوم',
-    badgeText: 'ترحيل الصندوق + تقارير الأقسام',
+    title: 'الإقفال اليومي وحفظ النسخة الاحتياطية',
+    shortTitle: 'الإقفال',
+    badgeText: 'سجل سفلي + ترحيل + نسخة احتياطية',
     summary:
-      'أرقام ورشتك لا تصفر بالساعة، بل تتراكم حتى تقفل اليوم يدوياً بنفسك فيُحفظ في السجل ويترحل رصيد الصندوق وتبدأ كروت اليوم من صفر.',
+      'تتراكم أرقام يومك حتى تقفله يدوياً فيُحفظ في تبويب "السجل" بالشريط السفلي بجوار الديون، وتُحفظ نسخة احتياطية (باك أب) على جهازك ويُرحّل الصندوق.',
     steps: [
       {
         title: '1. تراكم الحسابات طوال عملك',
-        caption: 'تبقى كروت المبيعات والأرباح والمشتريات تتراكم ولا تصفر تلقائياً عند منتصف الليل.',
+        caption: 'تبقى الكروت تتراكم ولا تصفر تلقائياً، ويمكنك مراجعة الأيام السابقة من تبويب "السجل" في الشريط السفلي.',
       },
       {
         title: '2. اضغط "اقفال اليوم" في الرئيسية',
-        caption: 'يظهر ملخص كامل: إجمالي المبيعات والأرباح والمشتريات وتحصيل الديون ورصيد الصندوق المرحّل.',
+        caption: 'يظهر ملخص اليوم ورصيد الصندوق المرحّل مع تنبيه بحفظ نسخة احتياطية تلقائياً على جهازك.',
       },
       {
-        title: '3. تأكيد "نعم، اقفل واحفظ"',
-        caption: 'يُحفظ اليوم في السجل بشكل غير قابل للتعديل وتبقى كميات "قطع الغيار" وأجهزة التصليح المفتوحة كما هي.',
+        title: '3. حفظ السجل ونسخة الباك أب في جهازك',
+        caption: 'بمجرد تأكيد الإقفال يُحفظ اليوم في السجل، وتُحفظ نسخة باك أب في الهاتف أو الكمبيوتر مع إشعار تأكيد فوري.',
+      },
+    ],
+  },
+  {
+    id: 'permissions',
+    title: 'كود المحاسب وتصدير كشف الحساب',
+    shortTitle: 'الصلاحيات',
+    badgeText: 'وضع المحاسب + كشف واتساب للمالك',
+    summary:
+      'يمكن لصاحب الورشة تفعيل كود مستقل للمحاسب أو الموظف بصلاحيات محدودة، كما ينفرد صاحب الورشة بالاطلاع على كشوف الحساب وتصديرها عبر واتساب.',
+    steps: [
+      {
+        title: '1. تفعيل كود المحاسب من الإعدادات',
+        caption: 'من أيقونة الإعدادات فعّل رمز صاحب الورشة ثم أنشئ كوداً مستقلاً للمحاسب أو الموظف.',
+      },
+      {
+        title: '2. صلاحيات محدودة تلقائياً للمحاسب',
+        caption: 'عند الدخول بكود المحاسب تختفي مبيعات ومشتريات وأرباح اليوم والأرباح التراكمية وأسعار التكلفة وكشف الحساب.',
+      },
+      {
+        title: '3. تصدير كشف حساب الزبون عبر واتساب',
+        caption: 'لصاحب الورشة فقط: من تبويب "الزبائن" اضغط زر كشف الحساب واتساب لإرسال تفاصيل الدائن والمدين للزبون.',
       },
     ],
   },
@@ -135,12 +161,12 @@ const ChapterBannerIllustration: React.FC<{ chapterId: GuideSectionId }> = ({ ch
             <Wrench className="w-3.5 h-3.5" />
             أمر تصليح #1024
           </span>
-          <p className="text-sm sm:text-base font-extrabold">إنفرتر 3000W · عطل شحن</p>
-          <p className="text-xs font-semibold text-white/85">ضمان شهر · تحت التصليح ← جاهز</p>
+          <p className="text-sm sm:text-base font-extrabold">إنفرتر 3000W · SN: VLT-9921</p>
+          <p className="text-xs font-semibold text-white/85">ملصق الجهاز الحراري · سند قبض · واتساب</p>
         </div>
         <div className="bg-white/15 border border-white/25 rounded-2xl p-3 text-center shrink-0">
-          <ShieldCheck className="w-7 h-7 mx-auto text-emerald-200" />
-          <span className="text-[11px] font-extrabold block mt-1">سند قبض</span>
+          <Printer className="w-7 h-7 mx-auto text-emerald-200" />
+          <span className="text-[11px] font-extrabold block mt-1">ملصق الجهاز</span>
         </div>
       </div>
     );
@@ -172,7 +198,7 @@ const ChapterBannerIllustration: React.FC<{ chapterId: GuideSectionId }> = ({ ch
             مخزون قطع الغيار
           </span>
           <p className="text-sm sm:text-base font-extrabold">ترانزستور · مكثف · رولمان بلي</p>
-          <p className="text-xs font-semibold text-white/85">تحديث فوري عند التركيب أو البيع المباشر</p>
+          <p className="text-xs font-semibold text-white/85">تحديث فوري عند التركيب أو البيع من الرئيسية</p>
         </div>
         <div className="bg-white/15 border border-white/25 rounded-2xl p-3 text-center shrink-0">
           <ReceiptText className="w-7 h-7 mx-auto text-emerald-200" />
@@ -181,15 +207,33 @@ const ChapterBannerIllustration: React.FC<{ chapterId: GuideSectionId }> = ({ ch
       </div>
     );
   }
+  if (chapterId === 'permissions') {
+    return (
+      <div className="w-full h-full bg-gradient-to-br from-slate-900 to-[#14532D] p-4 sm:p-5 flex items-center justify-between gap-3 text-white">
+        <div className="space-y-1.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-300">
+            <UserCheck className="w-3.5 h-3.5" />
+            صلاحيات المحاسب وكشف الحساب
+          </span>
+          <p className="text-sm sm:text-base font-extrabold">كود مستقل للمحاسب + كشف واتساب للمالك</p>
+          <p className="text-xs font-semibold text-slate-300">حماية الأرباح والتكلفة وكشوف الزبائن</p>
+        </div>
+        <div className="bg-white/15 border border-white/25 rounded-2xl p-3 text-center shrink-0">
+          <MessageCircle className="w-7 h-7 mx-auto text-emerald-200" />
+          <span className="text-[11px] font-extrabold block mt-1">واتساب</span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="w-full h-full bg-gradient-to-br from-slate-900 to-[#0F5E36] p-4 sm:p-5 flex items-center justify-between gap-3 text-white">
       <div className="space-y-1.5 min-w-0">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-300">
-          <Lock className="w-3.5 h-3.5" />
-          إقفال اليوم وترحيل الصندوق
+          <HardDriveDownload className="w-3.5 h-3.5" />
+          إقفال اليوم والنسخة الاحتياطية
         </span>
-        <p className="text-sm sm:text-base font-extrabold">ملخص صيانة الأجهزة ومبيعات القطع</p>
-        <p className="text-xs font-semibold text-slate-300">حفظ السجل اليومي بضغطة واحدة</p>
+        <p className="text-sm sm:text-base font-extrabold">ترحيل الصندوق + حفظ باك أب في جهازك</p>
+        <p className="text-xs font-semibold text-slate-300">السجل متاح دائماً في الشريط السفلي</p>
       </div>
       <div className="bg-white/15 border border-white/25 rounded-2xl p-3 text-center shrink-0">
         <Lock className="w-7 h-7 mx-auto text-emerald-200" />
@@ -219,11 +263,11 @@ const AnimatedWalkthroughStage: React.FC<{
             className="space-y-2"
           >
             <div className="bg-white rounded-xl p-2.5 border border-slate-200 flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-800">استلام جهاز #1024</span>
+              <span className="text-xs font-extrabold text-slate-800">الموديل والمواصفات</span>
               <span className="text-xs font-extrabold text-[#1A7F4B]">إنفرتر 3000W</span>
             </div>
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 flex items-center justify-between">
-              <span className="text-[11px] font-bold text-amber-900">العطل: لا يشحن البطاريات</span>
+              <span className="text-[11px] font-bold text-amber-900">الرقم التسلسلي: VLT-9921</span>
               <span className="text-xs font-extrabold text-amber-900 tabular-nums">أجرة: 6,000</span>
             </div>
           </motion.div>
@@ -237,16 +281,19 @@ const AnimatedWalkthroughStage: React.FC<{
             transition={transition}
             className="space-y-2"
           >
-            <div className="bg-emerald-50 border border-[#1A7F4B]/30 rounded-xl p-2.5 flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-900">موسفيت قدرة × 2</span>
-              <span className="text-xs font-extrabold text-[#1A7F4B] tabular-nums">3,000 ريال</span>
+            <div className="bg-white border border-slate-300 rounded-xl p-2.5 flex items-center justify-between">
+              <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                <Printer className="w-4 h-4 text-[#1A7F4B]" />
+                ملصق #1024 · SN: VLT-9921
+              </span>
+              <span className="text-[11px] font-extrabold text-[#1A7F4B]">طباعة حرارية</span>
             </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-2.5 flex items-center justify-between">
+            <div className="bg-emerald-50 border border-[#1A7F4B]/30 rounded-xl p-2.5 flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700 flex items-center gap-1">
                 <ShieldCheck className="w-4 h-4 text-[#1A7F4B]" />
-                الضمان: 30 يوم
+                موسفيت × 2 · ضمان 30 يوم
               </span>
-              <span className="text-xs font-extrabold text-slate-900 tabular-nums">الإجمالي: 9,000</span>
+              <span className="text-xs font-extrabold text-slate-900 tabular-nums">9,000</span>
             </div>
           </motion.div>
         )}
@@ -451,6 +498,74 @@ const AnimatedWalkthroughStage: React.FC<{
     );
   }
 
+  if (chapterId === 'permissions') {
+    return (
+      <AnimatePresence mode="wait">
+        {stepIndex === 0 && (
+          <motion.div
+            key="perm-0"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={transition}
+            className="bg-white rounded-xl p-3 border border-slate-200 space-y-2"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                <UserCheck className="w-4 h-4 text-[#1A7F4B]" />
+                كود المحاسب / الموظف
+              </span>
+              <span className="text-[11px] font-extrabold text-[#1A7F4B] bg-emerald-50 px-2 py-0.5 rounded-lg">
+                كود مستقل (4 أرقام)
+              </span>
+            </div>
+            <p className="text-[11px] font-semibold text-slate-500">
+              يُفعّل من الإعدادات لحماية أرباح وأسرار الورشة
+            </p>
+          </motion.div>
+        )}
+        {stepIndex === 1 && (
+          <motion.div
+            key="perm-1"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={transition}
+            className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-1.5"
+          >
+            <p className="text-xs font-extrabold text-amber-950">وضع المحاسب مفعّل:</p>
+            <p className="text-[11px] font-bold text-amber-900 leading-relaxed">
+              تختفي أرباح ومبيعات ومشتريات اليوم والأرباح التراكمية وسعر التكلفة وكشف الحساب تلقائياً.
+            </p>
+          </motion.div>
+        )}
+        {stepIndex >= 2 && (
+          <motion.div
+            key="perm-2"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={transition}
+            className="space-y-2"
+          >
+            <div className="bg-white rounded-xl p-2.5 border border-slate-200 flex items-center justify-between">
+              <span className="text-xs font-extrabold text-slate-900">كشف حساب — محمد علي</span>
+              <span className="text-[11px] font-bold text-[#1A7F4B]">صاحب الورشة فقط</span>
+            </div>
+            <motion.div
+              animate={prefersReducedMotion ? {} : { scale: [1, 0.98, 1] }}
+              transition={{ duration: 1.2, repeat: Infinity }}
+              className="rounded-xl bg-[#1A7F4B] text-white py-2 text-center text-xs font-extrabold flex items-center justify-center gap-1.5"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>تصدير كشف الحساب واتساب</span>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    );
+  }
+
   // close_day
   return (
     <AnimatePresence mode="wait">
@@ -491,7 +606,7 @@ const AnimatedWalkthroughStage: React.FC<{
               <Lock className="w-3.5 h-3.5 text-[#1A7F4B]" />
               ملخص إقفال اليوم
             </span>
-            <span className="text-[11px] text-slate-500">8 عمليات صيانة وبيع</span>
+            <span className="text-[11px] text-[#1A7F4B]">+ نسخة باك أب على جهازك</span>
           </div>
           <motion.div
             animate={prefersReducedMotion ? {} : { scale: [1, 1.03, 1] }}
@@ -512,11 +627,10 @@ const AnimatedWalkthroughStage: React.FC<{
           className="space-y-2"
         >
           <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center justify-between text-[11px] font-extrabold">
-            <span className="text-slate-800 flex items-center gap-1">
-              <Lock className="w-3 h-3 text-[#1A7F4B]" />
-              محفوظ في السجل
+            <span className="text-emerald-950 flex items-center gap-1.5">
+              <HardDriveDownload className="w-3.5 h-3.5 text-[#1A7F4B]" />
+              تم الإقفال وحفظ نسخة باك أب في جهازك
             </span>
-            <span className="text-[#1A7F4B] tabular-nums">بعت 45,000 · ربحك 14,500</span>
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div className="bg-white rounded-lg p-1.5 text-center border border-slate-200 text-[11px] font-extrabold">
@@ -596,7 +710,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
         </div>
 
         {/* Section Tabs */}
-        <div className="grid grid-cols-4 gap-1.5 bg-slate-100 p-1 rounded-[14px]">
+        <div className="grid grid-cols-5 gap-1 bg-slate-100 p-1 rounded-[14px]">
           {GUIDE_CHAPTERS.map((c) => {
             const active = c.id === activeId;
             return (
@@ -607,7 +721,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
                   setActiveId(c.id);
                   setIsPlaying(true);
                 }}
-                className={`min-h-[40px] px-1.5 rounded-[10px] text-[11px] sm:text-xs font-extrabold transition-colors whitespace-nowrap ${
+                className={`min-h-[40px] px-1 rounded-[10px] text-[10.5px] sm:text-xs font-extrabold transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-white text-[#1A7F4B] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'

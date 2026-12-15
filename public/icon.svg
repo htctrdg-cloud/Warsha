@@ -1,19 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="28" fill="#0A7048" />
-  <path
-    d="M22 52L64 26l42 26v48H22V52z"
-    fill="#105F3E"
-    stroke="#0F2A22"
-    stroke-width="3.5"
-    stroke-linejoin="round"
-  />
-  <path d="M18 53L64 24l46 29" fill="none" stroke="#E2E8F0" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
-  <rect x="34" y="64" width="60" height="36" rx="4" fill="#86EFAC" fill-opacity="0.28" stroke="#FFFFFF" stroke-width="3" />
-  <rect x="42" y="84" width="44" height="6" rx="2" fill="#FFFFFF" />
-  <path d="M51 84v14M77 84v14" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" />
-  <path
-    d="M54 53l16-16a6 6 0 0 1 8 8l-3 3 2 2 3-3a6 6 0 0 1-8 8L56 71a3 3 0 0 1-4-4z"
-    fill="#FFFFFF"
-  />
-  <path d="M65 55l-5 9h5l-2 8 7-10h-5l3-7z" fill="#FBBF24" />
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A7F4B" />
+      <stop offset="100%" stop-color="#0B5733" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bgGrad)" />
+  <!-- Central Gear -->
+  <circle cx="64" cy="64" r="30" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-dasharray="14 6" opacity="0.9" />
+  <!-- Crossed Wrench and Screwdriver / Repair Tools -->
+  <!-- Wrench -->
+  <path d="M36 36l56 56M88 36L32 92" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" />
+  <circle cx="64" cy="64" r="16" fill="#FBBF24" stroke="#0B5733" stroke-width="3" />
+  <!-- Lightning spark for electronics repair -->
+  <path d="M60 44l-8 16h12l-6 16 18-20H66l8-12z" fill="#FBBF24" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round" />
 </svg>

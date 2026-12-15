@@ -28,6 +28,7 @@ import { PaymentSheet, RecordPaymentResult } from './CustomersScreen';
 import { computeCustomerDebtSummary, CustomerDebtSummary } from '../lib/debtLedger';
 
 interface DebtsScreenProps {
+  isAccountantMode?: boolean;
   customers: Customer[];
   sales: Sale[];
   payments: Payment[];
@@ -48,6 +49,7 @@ interface DebtsScreenProps {
 type DebtFilter = 'all' | 'late' | 'cash' | 'wallet' | 'settled';
 
 export const DebtsScreen: React.FC<DebtsScreenProps> = ({
+  isAccountantMode = false,
   customers,
   sales,
   payments,
@@ -178,7 +180,7 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className={`grid grid-cols-1 ${isAccountantMode ? '' : 'sm:grid-cols-2'} gap-3`}>
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <p className="text-xs font-bold text-slate-500">إجمالي الديون عليك</p>
           <p className="text-2xl font-extrabold text-red-600 tabular-nums mt-1">
@@ -186,12 +188,14 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
           </p>
         </div>
 
-        <div className="bg-[#1A7F4B] text-white rounded-[16px] p-4 shadow-[0_2px_12px_rgba(26,127,75,0.2)]">
-          <p className="text-xs font-bold text-white/90">لو سددوا كلهم، ربحك بيكون</p>
-          <p className="text-2xl font-extrabold tabular-nums mt-1">
-            {formatRiyal(totals.expectedProfitFromDebts)} <span className="text-sm font-bold">ريال</span>
-          </p>
-        </div>
+        {!isAccountantMode && (
+          <div className="bg-[#1A7F4B] text-white rounded-[16px] p-4 shadow-[0_2px_12px_rgba(26,127,75,0.2)]">
+            <p className="text-xs font-bold text-white/90">لو سددوا كلهم، ربحك بيكون</p>
+            <p className="text-2xl font-extrabold tabular-nums mt-1">
+              {formatRiyal(totals.expectedProfitFromDebts)} <span className="text-sm font-bold">ريال</span>
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 bg-white p-1.5 rounded-[16px] shadow-[0_2px_10px_rgba(0,0,0,0.04)]">

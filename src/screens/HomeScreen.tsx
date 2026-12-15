@@ -51,6 +51,7 @@ export interface SavePurchasePayload {
 }
 
 interface HomeScreenProps {
+  isAccountantMode?: boolean;
   sales: Sale[];
   customers: Customer[];
   products: Product[];
@@ -76,6 +77,7 @@ interface PurchaseConfirmationBanner {
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
+  isAccountantMode = false,
   sales,
   customers,
   products,
@@ -367,46 +369,54 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top 4 Cards: بعت اليوم · ربحك اليوم · اشتريت اليوم · ديون */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
-        <div className="bg-white rounded-[16px] p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] flex flex-col justify-between">
-          <span className="text-xs sm:text-sm font-bold text-slate-500">بعت اليوم</span>
-          <div className="mt-2">
-            <span className="text-lg sm:text-2xl font-extrabold text-slate-900 tabular-nums block truncate">
-              {formatRiyal(stats.soldToday)}
-            </span>
-            <span className="text-[11px] text-slate-500 font-semibold">ريال يمني</span>
-          </div>
-        </div>
+      {/* Top Cards: بعت اليوم · ربحك اليوم · اشتريت اليوم · ديون (Accountant sees only ديون) */}
+      <div
+        className={`grid ${
+          isAccountantMode ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-4'
+        } gap-2.5 sm:gap-4`}
+      >
+        {!isAccountantMode && (
+          <>
+            <div className="bg-white rounded-[16px] p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] flex flex-col justify-between">
+              <span className="text-xs sm:text-sm font-bold text-slate-500">بعت اليوم</span>
+              <div className="mt-2">
+                <span className="text-lg sm:text-2xl font-extrabold text-slate-900 tabular-nums block truncate">
+                  {formatRiyal(stats.soldToday)}
+                </span>
+                <span className="text-[11px] text-slate-500 font-semibold">ريال يمني</span>
+              </div>
+            </div>
 
-        <div className="bg-[#1A7F4B] rounded-[16px] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(26,127,75,0.22)] text-white flex flex-col justify-between">
-          <span className="text-xs sm:text-sm font-bold text-white/90">ربحك اليوم</span>
-          <div className="mt-2">
-            <span className="text-lg sm:text-2xl font-extrabold tabular-nums block truncate">
-              {formatRiyal(stats.profitToday)}
-            </span>
-            <span className="text-[11px] text-white/85 font-semibold">ريال يمني</span>
-          </div>
-        </div>
+            <div className="bg-[#1A7F4B] rounded-[16px] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(26,127,75,0.22)] text-white flex flex-col justify-between">
+              <span className="text-xs sm:text-sm font-bold text-white/90">ربحك اليوم</span>
+              <div className="mt-2">
+                <span className="text-lg sm:text-2xl font-extrabold tabular-nums block truncate">
+                  {formatRiyal(stats.profitToday)}
+                </span>
+                <span className="text-[11px] text-white/85 font-semibold">ريال يمني</span>
+              </div>
+            </div>
 
-        <button
-          type="button"
-          onClick={() => openPurchaseModal('register')}
-          className="bg-white rounded-[16px] p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] border border-[#1A7F4B]/15 text-right flex flex-col justify-between active:scale-[0.98] transition-transform"
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-xs sm:text-sm font-bold text-slate-600">اشتريت اليوم</span>
-            <ShoppingBag className="w-4 h-4 text-[#1A7F4B] shrink-0" />
-          </div>
-          <div className="mt-2">
-            <span className="text-lg sm:text-2xl font-extrabold text-slate-900 tabular-nums block truncate">
-              {formatRiyal(stats.purchasedToday)}
-            </span>
-            <span className="text-[10.5px] sm:text-[11px] text-[#1A7F4B] font-bold leading-tight block">
-              اضغط لتسجيل مشتريات
-            </span>
-          </div>
-        </button>
+            <button
+              type="button"
+              onClick={() => openPurchaseModal('register')}
+              className="bg-white rounded-[16px] p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] border border-[#1A7F4B]/15 text-right flex flex-col justify-between active:scale-[0.98] transition-transform"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs sm:text-sm font-bold text-slate-600">اشتريت اليوم</span>
+                <ShoppingBag className="w-4 h-4 text-[#1A7F4B] shrink-0" />
+              </div>
+              <div className="mt-2">
+                <span className="text-lg sm:text-2xl font-extrabold text-slate-900 tabular-nums block truncate">
+                  {formatRiyal(stats.purchasedToday)}
+                </span>
+                <span className="text-[10.5px] sm:text-[11px] text-[#1A7F4B] font-bold leading-tight block">
+                  اضغط لتسجيل مشتريات
+                </span>
+              </div>
+            </button>
+          </>
+        )}
 
         <button
           type="button"
@@ -618,12 +628,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </p>
         </div>
 
-        <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
-          <p className="text-xs font-bold text-slate-500">ربحك هذا الأسبوع</p>
-          <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-            {formatRiyal(stats.profitWeek)} <span className="text-xs font-semibold text-[#1A7F4B]/80">ريال</span>
-          </p>
-        </div>
+        {!isAccountantMode && (
+          <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+            <p className="text-xs font-bold text-slate-500">ربحك هذا الأسبوع</p>
+            <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+              {formatRiyal(stats.profitWeek)} <span className="text-xs font-semibold text-[#1A7F4B]/80">ريال</span>
+            </p>
+          </div>
+        )}
 
         <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <div className="flex items-center justify-between gap-1">
@@ -639,24 +651,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </p>
         </div>
 
-        <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] col-span-2 lg:col-span-1">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-slate-500">ربحك هذا الشهر</p>
-              <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                {formatRiyal(stats.profitMonth)} <span className="text-xs font-semibold text-[#1A7F4B]/80">ريال</span>
-              </p>
+        {!isAccountantMode && (
+          <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] col-span-2 lg:col-span-1">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-500">ربحك هذا الشهر</p>
+                <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+                  {formatRiyal(stats.profitMonth)} <span className="text-xs font-semibold text-[#1A7F4B]/80">ريال</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openPurchaseModal('history')}
+                className="min-h-[40px] px-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold flex items-center gap-1.5 hover:bg-slate-200 whitespace-nowrap shrink-0"
+              >
+                <History className="w-4 h-4 text-[#1A7F4B]" />
+                <span>سجل المشتريات</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => openPurchaseModal('history')}
-              className="min-h-[40px] px-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold flex items-center gap-1.5 hover:bg-slate-200 whitespace-nowrap shrink-0"
-            >
-              <History className="w-4 h-4 text-[#1A7F4B]" />
-              <span>سجل المشتريات</span>
-            </button>
           </div>
-        </div>
+        )}
       </div>
 
       <div className="space-y-3 pt-1">
@@ -751,10 +765,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <p className="text-xs font-bold text-red-600 tabular-nums">
                         باقي عليه {formatRiyal(sale.remaining)}
                       </p>
-                    ) : (
+                    ) : !isAccountantMode ? (
                       <p className="text-xs font-bold text-[#1A7F4B] tabular-nums">
                         ربحت {formatRiyal(sale.totalProfit)}
                       </p>
+                    ) : (
+                      <p className="text-xs font-bold text-[#1A7F4B]">مدفوع</p>
                     )}
                   </div>
                 </div>
@@ -1225,28 +1241,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </p>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
-                <p className="text-xs font-bold text-slate-500">إجمالي البيع</p>
-                <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                  {formatRiyal(openDayContext.totalSales)}{' '}
-                  <span className="text-xs font-semibold">ريال</span>
-                </p>
-              </div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5">
-                <p className="text-xs font-bold text-[#1A7F4B]">إجمالي الربح</p>
-                <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                  {formatRiyal(openDayContext.totalProfit)}{' '}
-                  <span className="text-xs font-semibold">ريال</span>
-                </p>
-              </div>
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
-                <p className="text-xs font-bold text-slate-500">إجمالي المشتريات</p>
-                <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                  {formatRiyal(openDayContext.totalPurchases)}{' '}
-                  <span className="text-xs font-semibold">ريال</span>
-                </p>
-              </div>
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
+              {!isAccountantMode && (
+                <>
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
+                    <p className="text-xs font-bold text-slate-500">إجمالي البيع</p>
+                    <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
+                      {formatRiyal(openDayContext.totalSales)}{' '}
+                      <span className="text-xs font-semibold">ريال</span>
+                    </p>
+                  </div>
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5">
+                    <p className="text-xs font-bold text-[#1A7F4B]">إجمالي الربح</p>
+                    <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+                      {formatRiyal(openDayContext.totalProfit)}{' '}
+                      <span className="text-xs font-semibold">ريال</span>
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
+                    <p className="text-xs font-bold text-slate-500">إجمالي المشتريات</p>
+                    <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
+                      {formatRiyal(openDayContext.totalPurchases)}{' '}
+                      <span className="text-xs font-semibold">ريال</span>
+                    </p>
+                  </div>
+                </>
+              )}
+              <div
+                className={`bg-slate-50 border border-slate-200 rounded-2xl p-3.5 ${
+                  isAccountantMode ? 'col-span-2' : ''
+                }`}
+              >
                 <p className="text-xs font-bold text-slate-500">عدد عمليات البيع</p>
                 <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
                   {openDayContext.salesCount} عملية

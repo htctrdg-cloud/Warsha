@@ -1,12 +1,23 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Delete, Lock, ShieldCheck, X } from 'lucide-react';
-import { saveMerchantPin, verifyMerchantPin } from '../lib/pinLock';
+import { Delete, Lock, ShieldCheck, UserCheck, X } from 'lucide-react';
+import {
+  isAccountantPinEnabled,
+  isPinLockEnabled,
+  saveAccountantPin,
+  saveMerchantPin,
+  verifyAccountantPin,
+  verifyMerchantPin,
+  verifyUnlockPin,
+} from '../lib/pinLock';
 
 interface GlassPinLockModalProps {
   mode: 'unlock' | 'setup';
   merchantId: string;
   shopName: string;
+  targetRole?: 'owner' | 'accountant';
+  requireOwnerOnly?: boolean;
   onSuccess: () => void;
+  onUnlockSuccess?: (role: 'owner' | 'accountant') => void;
   onCancel?: () => void;
   onSwitchAccount?: () => void;
 }
@@ -21,7 +32,10 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
   mode,
   merchantId,
   shopName,
+  targetRole = 'owner',
+  requireOwnerOnly = false,
   onSuccess,
+  onUnlockSuccess,
   onCancel,
   onSwitchAccount,
 }) => {
@@ -53,6 +67,28 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
 
       if (mode === 'setup') {
         if (!firstPin) {
+          setBusy(true);
+          try {
+            if (targetRole === 'accountant' && isPinLockEnabled(merchantId)) {
+              const sameAsOwner = await verifyMerchantPin(merchantId, entered);
+              if (sameAsOwner) {
+                setError('يجب أن يختلف كود المحاسب عن رمز صاحب الورشة');
+                setPin('');
+                return;
+              }
+            }
+            if (targetRole === 'owner' && isAccountantPinEnabled(merchantId)) {
+              const sameAsAccountant = await verifyAccountantPin(merchantId, entered);
+              if (sameAsAccountant) {
+                setError('يجب أن يختلف رمز صاحب الورشة عن كود المحاسب');
+                setPin('');
+                return;
+              }
+            }
+          } finally {
+            setBusy(false);
+          }
+
           setFirstPin(entered);
           setPin('');
           setError(null);
@@ -66,7 +102,11 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
         }
         setBusy(true);
         try {
-          await saveMerchantPin(merchantId, entered);
+          if (targetRole === 'accountant') {
+            await saveAccountantPin(merchantId, entered);
+          } else {
+            await saveMerchantPin(merchantId, entered);
+          }
           onSuccess();
         } finally {
           setBusy(false);
@@ -77,28 +117,55 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
       // unlock mode
       setBusy(true);
       try {
-        const valid = await verifyMerchantPin(merchantId, entered);
-        if (valid) {
-          setAttempts(0);
-          setError(null);
-          setPin('');
-          onSuccess();
-        } else {
-          const nextAttempts = attempts + 1;
-          setAttempts(nextAttempts);
-          setPin('');
-          if (nextAttempts >= 5) {
-            setCooldownUntil(Date.now() + 15000);
-            setError('تم إدخال رمز خاطئ عدة مرات، انتظر 15 ثانية');
-          } else {
-            setError('الرمز السري غير صحيح');
+        if (requireOwnerOnly) {
+          const validOwner = await verifyMerchantPin(merchantId, entered);
+          if (validOwner) {
+            setAttempts(0);
+            setError(null);
+            setPin('');
+            onUnlockSuccess?.('owner');
+            onSuccess();
+            return;
           }
+        } else {
+          const matchedRole = await verifyUnlockPin(merchantId, entered);
+          if (matchedRole) {
+            setAttempts(0);
+            setError(null);
+            setPin('');
+            onUnlockSuccess?.(matchedRole);
+            onSuccess();
+            return;
+          }
+        }
+
+        const nextAttempts = attempts + 1;
+        setAttempts(nextAttempts);
+        setPin('');
+        if (nextAttempts >= 5) {
+          setCooldownUntil(Date.now() + 15000);
+          setError('تم إدخال رمز خاطئ عدة مرات، انتظر 15 ثانية');
+        } else {
+          setError(
+            requireOwnerOnly ? 'رمز صاحب الورشة غير صحيح' : 'الرمز السري غير صحيح'
+          );
         }
       } finally {
         setBusy(false);
       }
     },
-    [attempts, busy, cooldownSec, firstPin, merchantId, mode, onSuccess]
+    [
+      attempts,
+      busy,
+      cooldownSec,
+      firstPin,
+      merchantId,
+      mode,
+      onSuccess,
+      onUnlockSuccess,
+      requireOwnerOnly,
+      targetRole,
+    ]
   );
 
   const pressDigit = useCallback(
@@ -128,26 +195,36 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
       } else if (e.key === 'Backspace') {
         e.preventDefault();
         pressBackspace();
-      } else if (e.key === 'Escape' && mode === 'setup' && onCancel) {
+      } else if (e.key === 'Escape' && onCancel && (mode === 'setup' || requireOwnerOnly)) {
         e.preventDefault();
         onCancel();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, onCancel, pressBackspace, pressDigit]);
+  }, [mode, onCancel, pressBackspace, pressDigit, requireOwnerOnly]);
 
   const title =
     mode === 'setup'
-      ? firstPin
-        ? 'أعد إدخال الرمز للتأكيد'
-        : 'اختر رمز قفل من 4 أرقام'
-      : 'أدخل رمز القفل';
+      ? targetRole === 'accountant'
+        ? firstPin
+          ? 'أعد إدخال كود المحاسب للتأكيد'
+          : 'اختر كود المحاسب / الموظف (4 أرقام)'
+        : firstPin
+          ? 'أعد إدخال الرمز للتأكيد'
+          : 'اختر رمز قفل صاحب الورشة (4 أرقام)'
+      : requireOwnerOnly
+        ? 'أدخل رمز صاحب الورشة'
+        : 'أدخل رمز القفل';
 
   const subtitle =
     mode === 'setup'
-      ? 'سيظهر القفل تلقائياً عند العودة إلى التطبيق'
-      : shopName || 'ورشة الإصلاح';
+      ? targetRole === 'accountant'
+        ? 'صلاحيات محدودة: بدون الأرباح، التكلفة، المبيعات/المشتريات اليومية، أو كشف الحساب'
+        : 'سيظهر القفل تلقائياً عند العودة إلى التطبيق'
+      : requireOwnerOnly
+        ? 'للخروج من وضع المحاسب والعودة لصلاحيات صاحب الورشة'
+        : shopName || 'ورشة الإصلاح';
 
   return (
     <div
@@ -155,7 +232,7 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
       dir="rtl"
     >
       <div className="relative w-full max-w-sm rounded-[28px] bg-white/15 backdrop-blur-2xl border border-white/25 shadow-[0_24px_64px_rgba(0,0,0,0.4)] p-6 text-white space-y-5">
-        {mode === 'setup' && onCancel && (
+        {onCancel && (mode === 'setup' || requireOwnerOnly) && (
           <button
             type="button"
             onClick={onCancel}
@@ -168,14 +245,16 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
 
         <div className="text-center space-y-2 pt-1">
           <div className="w-14 h-14 rounded-2xl bg-emerald-400/20 border border-emerald-300/35 flex items-center justify-center mx-auto shadow-inner">
-            {mode === 'setup' ? (
+            {mode === 'setup' && targetRole === 'accountant' ? (
+              <UserCheck className="w-7 h-7 text-emerald-200" />
+            ) : mode === 'setup' ? (
               <ShieldCheck className="w-7 h-7 text-emerald-200" />
             ) : (
               <Lock className="w-7 h-7 text-emerald-200" />
             )}
           </div>
           <h2 className="text-xl font-extrabold tracking-tight">{title}</h2>
-          <p className="text-xs font-semibold text-white/80">{subtitle}</p>
+          <p className="text-xs font-semibold text-white/80 leading-relaxed">{subtitle}</p>
         </div>
 
         {/* 4-Digit Glass Indicator Dots */}
@@ -253,7 +332,7 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
           </div>
         </div>
 
-        {mode === 'unlock' && onSwitchAccount && (
+        {mode === 'unlock' && !requireOwnerOnly && onSwitchAccount && (
           <div className="pt-1 text-center">
             <button
               type="button"

@@ -20,6 +20,7 @@ export interface ConfirmedPartSelection {
 
 interface SimilarPartConfirmModalProps {
   products: Product[];
+  isAccountantMode?: boolean;
   onUpsertProduct: (product: Product) => void;
   onConfirmPart: (selection: ConfirmedPartSelection) => void;
   onClose: () => void;
@@ -60,6 +61,7 @@ function findSimilarCandidates(target: Product, allProducts: Product[]): Product
 
 export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = ({
   products,
+  isAccountantMode = false,
   onUpsertProduct,
   onConfirmPart,
   onClose,
@@ -301,7 +303,11 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                   placeholder="اسم القطعة (مثال: مكثف 400V 100uf)"
                   className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold"
                 />
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div
+                  className={`grid grid-cols-2 ${
+                    isAccountantMode ? 'sm:grid-cols-3' : 'sm:grid-cols-4'
+                  } gap-2`}
+                >
                   <input
                     type="text"
                     value={newUnit}
@@ -317,14 +323,16 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                     placeholder="الكمية"
                     className="min-h-[42px] px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold tabular-nums"
                   />
-                  <input
-                    type="number"
-                    min={0}
-                    value={newCost}
-                    onChange={(e) => setNewCost(e.target.value)}
-                    placeholder="سعر الشراء"
-                    className="min-h-[42px] px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold tabular-nums"
-                  />
+                  {!isAccountantMode && (
+                    <input
+                      type="number"
+                      min={0}
+                      value={newCost}
+                      onChange={(e) => setNewCost(e.target.value)}
+                      placeholder="سعر الشراء"
+                      className="min-h-[42px] px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold tabular-nums"
+                    />
+                  )}
                   <input
                     type="number"
                     min={0}
@@ -359,9 +367,13 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                     <div className="min-w-0">
                       <p className="text-sm font-extrabold text-slate-900 truncate">{p.name}</p>
                       <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                        المتوفر: {p.stock !== null ? `${p.stock} ${p.unit}` : 'غير محدد'} · الشراء:{' '}
-                        {p.costPrice !== null ? formatRiyal(p.costPrice) : '—'} · البيع:{' '}
-                        {p.sellingPrice !== null ? formatRiyal(p.sellingPrice) : '—'}
+                        المتوفر: {p.stock !== null ? `${p.stock} ${p.unit}` : 'غير محدد'}
+                        {!isAccountantMode && (
+                          <>
+                            {' · '}الشراء: {p.costPrice !== null ? formatRiyal(p.costPrice) : '—'}
+                          </>
+                        )}{' '}
+                        · البيع: {p.sellingPrice !== null ? formatRiyal(p.sellingPrice) : '—'}
                       </p>
                     </div>
                     <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-[#1A7F4B] text-xs font-extrabold shrink-0">
@@ -399,9 +411,14 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                   <div className="min-w-0">
                     <p className="text-sm font-extrabold text-slate-900">{cand.name}</p>
                     <p className="text-[11px] font-semibold text-slate-600 tabular-nums mt-0.5">
-                      المتوفر: {cand.stock !== null ? `${cand.stock} ${cand.unit}` : 'غير محدد'} ·
-                      الشراء: {cand.costPrice !== null ? `${formatRiyal(cand.costPrice)} ريال` : '—'} ·
-                      البيع المقترح:{' '}
+                      المتوفر: {cand.stock !== null ? `${cand.stock} ${cand.unit}` : 'غير محدد'}
+                      {!isAccountantMode && (
+                        <>
+                          {' · '}الشراء:{' '}
+                          {cand.costPrice !== null ? `${formatRiyal(cand.costPrice)} ريال` : '—'}
+                        </>
+                      )}{' '}
+                      · البيع المقترح:{' '}
                       {cand.sellingPrice !== null ? `${formatRiyal(cand.sellingPrice)} ريال` : '—'}
                     </p>
                   </div>
@@ -431,7 +448,11 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                 <p className="text-[11px] font-bold text-slate-500">اسم القطعة المؤكدة</p>
                 <p className="text-base font-extrabold text-slate-900">{selectedProduct.name}</p>
               </div>
-              <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+              <div
+                className={`grid ${
+                  isAccountantMode ? 'grid-cols-2' : 'grid-cols-3'
+                } gap-2 pt-1 text-center`}
+              >
                 <div className="bg-white rounded-xl p-2.5 border border-slate-200">
                   <p className="text-[11px] font-bold text-slate-500">الكمية المتوفرة</p>
                   <p className="text-sm font-extrabold text-slate-900 tabular-nums mt-0.5">
@@ -440,14 +461,16 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                       : 'غير محددة'}
                   </p>
                 </div>
-                <div className="bg-white rounded-xl p-2.5 border border-slate-200">
-                  <p className="text-[11px] font-bold text-slate-500">سعر الشراء</p>
-                  <p className="text-sm font-extrabold text-slate-900 tabular-nums mt-0.5">
-                    {selectedProduct.costPrice !== null
-                      ? `${formatRiyal(selectedProduct.costPrice)} ريال`
-                      : 'غير مسجل'}
-                  </p>
-                </div>
+                {!isAccountantMode && (
+                  <div className="bg-white rounded-xl p-2.5 border border-slate-200">
+                    <p className="text-[11px] font-bold text-slate-500">سعر الشراء</p>
+                    <p className="text-sm font-extrabold text-slate-900 tabular-nums mt-0.5">
+                      {selectedProduct.costPrice !== null
+                        ? `${formatRiyal(selectedProduct.costPrice)} ريال`
+                        : 'غير مسجل'}
+                    </p>
+                  </div>
+                )}
                 <div className="bg-emerald-50 rounded-xl p-2.5 border border-emerald-200">
                   <p className="text-[11px] font-bold text-[#1A7F4B]">سعر البيع المقترح</p>
                   <p className="text-sm font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">

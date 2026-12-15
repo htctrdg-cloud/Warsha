@@ -396,3 +396,35 @@ export function buildReceiptSmsUrl(phone: string, text: string): string {
   const encoded = encodeURIComponent(text);
   return cleanPhone ? `sms:${cleanPhone}?body=${encoded}` : `sms:?body=${encoded}`;
 }
+
+export function buildCustomerStatementWhatsAppUrl(
+  shopName: string,
+  customerName: string,
+  phone: string,
+  bankStatement: {
+    totalDebit: number;
+    totalCredit: number;
+    finalBalance: number;
+    rows: { date: string; description: string; debit: number; credit: number; runningBalance: number }[];
+  }
+): string {
+  const shop = shopName.trim() || 'ورشة الإصلاح';
+  const lines = [
+    `ورشة ${shop}`,
+    `كشف حساب الزبون: ${customerName}`,
+    `-------------------`,
+    ...bankStatement.rows.slice(-12).map((r) =>
+      `• ${formatArabicDate(r.date)}: ${r.description} (عليه ${formatRiyal(r.debit)} | له ${formatRiyal(r.credit)}) - الرصيد: ${formatRiyal(r.runningBalance)}`
+    ),
+    `-------------------`,
+    `إجمالي المدين: ${formatRiyal(bankStatement.totalDebit)} ريال`,
+    `إجمالي الدائن: ${formatRiyal(bankStatement.totalCredit)} ريال`,
+    `الصافي المتبقي: ${formatRiyal(bankStatement.finalBalance)} ريال`,
+    `شكراً لتعاملك معنا.`,
+  ];
+  const message = lines.join('\n');
+  const normalized = normalizeYemenPhone(phone);
+  const encoded = encodeURIComponent(message);
+  return normalized ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+

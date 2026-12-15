@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Home,
   Users,
-  PlusCircle,
   Package,
   ReceiptText,
   Settings,
@@ -16,10 +15,11 @@ import {
   BookOpen,
   Download,
   Wrench,
+  UserCheck,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   ActiveView,
-  AppScreen,
   Customer,
   Payment,
   PaymentMethod,
@@ -86,10 +86,14 @@ import { usePWAInstall } from './lib/usePWAInstall';
 import { buildClosedDayRecord, getOpenDayContext } from './lib/dayClosing';
 import { computeCustomerDebtMap, computeCustomerDebtSummary } from './lib/debtLedger';
 import {
+  disableAccountantPin,
   disableMerchantPin,
   dismissPinAdvice,
+  getSavedAccountantMode,
+  isAccountantPinEnabled,
   isPinAdviceDismissed,
   isPinLockEnabled,
+  setSavedAccountantMode,
 } from './lib/pinLock';
 
 const HIDE_WELCOME_INSTALL_KEY = 'warsha_v1_hide_welcome_install';
@@ -129,15 +133,24 @@ export default function App() {
   const [pinEnabled, setPinEnabled] = useState<boolean>(() =>
     isPinLockEnabled(getSavedMerchantSession()?.merchantId ?? null)
   );
-  const [isPinLocked, setIsPinLocked] = useState<boolean>(() =>
-    isPinLockEnabled(getSavedMerchantSession()?.merchantId ?? null)
+  const [accountantPinEnabled, setAccountantPinEnabled] = useState<boolean>(() =>
+    isAccountantPinEnabled(getSavedMerchantSession()?.merchantId ?? null)
   );
+  const [isPinLocked, setIsPinLocked] = useState<boolean>(() => {
+    const id = getSavedMerchantSession()?.merchantId ?? null;
+    return isPinLockEnabled(id) || isAccountantPinEnabled(id);
+  });
   const [showPinSetup, setShowPinSetup] = useState(false);
+  const [pinSetupRole, setPinSetupRole] = useState<'owner' | 'accountant'>('owner');
+  const [showOwnerUnlockModal, setShowOwnerUnlockModal] = useState(false);
   const [showPinAdvice, setShowPinAdvice] = useState<boolean>(() => {
     const saved = getSavedMerchantSession();
     return saved ? !isPinLockEnabled(saved.merchantId) && !isPinAdviceDismissed(saved.merchantId) : false;
   });
   const [confirmedUnclosedKey, setConfirmedUnclosedKey] = useState<string | null>(null);
+  const [isAccountantMode, setIsAccountantMode] = useState<boolean>(() =>
+    getSavedAccountantMode(getSavedMerchantSession()?.merchantId ?? null)
+  );
   const { isInstalled } = usePWAInstall();
   const [showWelcomeInstall, setShowWelcomeInstall] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -252,14 +265,17 @@ export default function App() {
     const next = loadInitialShopState(activeMerchantId);
     setState(next);
     setShopNameDraft(next.profile.merchantName);
-    const hasPin = isPinLockEnabled(activeMerchantId);
-    setPinEnabled(hasPin);
-    setShowPinAdvice(!hasPin && !isPinAdviceDismissed(activeMerchantId));
+    const hasOwnerPin = isPinLockEnabled(activeMerchantId);
+    const hasAcctPin = isAccountantPinEnabled(activeMerchantId);
+    setPinEnabled(hasOwnerPin);
+    setAccountantPinEnabled(hasAcctPin);
+    setIsAccountantMode(getSavedAccountantMode(activeMerchantId));
+    setShowPinAdvice(!hasOwnerPin && !isPinAdviceDismissed(activeMerchantId));
   }, [activeMerchantId]);
 
   // Lock automatically with glass numeric screen when returning to the app
   useEffect(() => {
-    if (!isMerchantUnlocked || !pinEnabled) return;
+    if (!isMerchantUnlocked || (!pinEnabled && !accountantPinEnabled)) return;
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         wasHiddenRef.current = true;
@@ -270,7 +286,7 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isMerchantUnlocked, pinEnabled]);
+  }, [isMerchantUnlocked, pinEnabled, accountantPinEnabled]);
 
   // Persist local state silently per merchant on every change
   useEffect(() => {
@@ -583,6 +599,11 @@ export default function App() {
     window.history.pushState({ page: 'warsha' }, '');
 
     const handlePopState = () => {
+      if (showOwnerUnlockModal) {
+        setShowOwnerUnlockModal(false);
+        window.history.pushState({ page: 'warsha' }, '');
+        return;
+      }
       if (showPinSetup) {
         setShowPinSetup(false);
         window.history.pushState({ page: 'warsha' }, '');
@@ -634,6 +655,7 @@ export default function App() {
   }, [
     adminToken,
     isMerchantUnlocked,
+    showOwnerUnlockModal,
     showPinSetup,
     showWelcomeInstall,
     showUserGuide,
@@ -816,6 +838,11 @@ export default function App() {
   }
 
   const merchantId = session.merchantId;
+
+  const applyAccountantMode = (enabled: boolean) => {
+    setIsAccountantMode(enabled);
+    setSavedAccountantMode(merchantId, enabled);
+  };
 
   const syncAfterLocalUpdate = (
     col: SyncQueueItem['collection'],
@@ -1743,10 +1770,10 @@ export default function App() {
   const navItems: { id: ActiveView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'home', label: 'الرئيسية', icon: Home },
     { id: 'repairs', label: 'التصليح', icon: Wrench },
-    { id: 'new_sale', label: 'بيع قطعة', icon: PlusCircle },
     { id: 'products', label: 'قطع الغيار', icon: Package },
     { id: 'customers', label: 'الزبائن', icon: Users },
     { id: 'debts', label: 'الديون', icon: ReceiptText },
+    { id: 'history', label: 'السجل', icon: CalendarCheck2 },
   ];
 
   return (
@@ -1770,27 +1797,15 @@ export default function App() {
               <p className="text-[11px] sm:text-xs text-white/85 font-semibold truncate">
                 <span>{screenTitles[activeScreen]}</span>
                 <span aria-hidden="true"> · </span>
-                <span>{session.ownerName}</span>
-                <span className="hidden sm:inline"> · {session.businessType}</span>
+                <span>{isAccountantMode ? 'وضع المحاسب / الموظف' : session.ownerName}</span>
+                {!isAccountantMode && (
+                  <span className="hidden sm:inline"> · {session.businessType}</span>
+                )}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveScreen('history')}
-              aria-label="السجل والتقارير"
-              title="السجل والتقارير"
-              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                activeScreen === 'history'
-                  ? 'bg-white text-[#1A7F4B]'
-                  : 'bg-white/15 hover:bg-white/25 text-white'
-              }`}
-            >
-              <CalendarCheck2 className="w-5 h-5" />
-            </button>
-
             <button
               type="button"
               onClick={() => setShowUserGuide(true)}
@@ -1816,9 +1831,9 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content (Only 5 Screens) */}
+      {/* Main Content */}
       <main className="max-w-5xl mx-auto px-3 sm:px-4 py-3 sm:py-4 space-y-3">
-        {!pinEnabled && showPinAdvice && (
+        {!isAccountantMode && !pinEnabled && showPinAdvice && (
           <div className="rounded-[18px] bg-white/85 backdrop-blur-md border border-[#1A7F4B]/20 shadow-[0_4px_16px_rgba(26,127,75,0.08)] p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#1A7F4B] flex items-center justify-center shrink-0">
@@ -1836,7 +1851,10 @@ export default function App() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowPinSetup(true)}
+                onClick={() => {
+                  setPinSetupRole('owner');
+                  setShowPinSetup(true);
+                }}
                 className="min-h-[38px] px-3.5 rounded-xl bg-[#1A7F4B] text-white text-xs font-extrabold active:scale-95 transition-transform"
               >
                 تفعيل القفل
@@ -1858,6 +1876,7 @@ export default function App() {
 
         {activeScreen === 'home' && (
           <HomeScreen
+            isAccountantMode={isAccountantMode}
             sales={state.sales}
             customers={customersWithLedger}
             products={state.products}
@@ -1879,6 +1898,7 @@ export default function App() {
         {activeScreen === 'repairs' && (
           <RepairScreen
             shopName={session.shopName || state.profile.merchantName || 'ورشة الإصلاح'}
+            isAccountantMode={isAccountantMode}
             repairs={state.repairs}
             repairCategories={state.repairCategories}
             customers={customersWithLedger}
@@ -1905,6 +1925,7 @@ export default function App() {
         {activeScreen === 'customers' && (
           <CustomersScreen
             shopName={session.shopName || state.profile.merchantName || 'ورشة الإصلاح'}
+            isAccountantMode={isAccountantMode}
             customers={customersWithLedger}
             sales={state.sales}
             payments={state.payments}
@@ -1925,6 +1946,7 @@ export default function App() {
 
         {activeScreen === 'new_sale' && (
           <NewSaleScreen
+            isAccountantMode={isAccountantMode}
             products={state.products}
             customers={customersWithLedger}
             onSaveSale={handleSaveSale}
@@ -1934,6 +1956,7 @@ export default function App() {
 
         {activeScreen === 'products' && (
           <ProductsScreen
+            isAccountantMode={isAccountantMode}
             products={state.products}
             onUpsertProduct={handleUpsertProduct}
             onDeleteProduct={handleDeleteProduct}
@@ -1942,6 +1965,7 @@ export default function App() {
 
         {activeScreen === 'debts' && (
           <DebtsScreen
+            isAccountantMode={isAccountantMode}
             customers={customersWithLedger}
             sales={state.sales}
             payments={state.payments}
@@ -1957,6 +1981,7 @@ export default function App() {
 
         {activeScreen === 'history' && (
           <HistoryScreen
+            isAccountantMode={isAccountantMode}
             closedDays={state.closedDays}
             openDayContext={openDayContext}
             sales={state.sales}
@@ -2000,7 +2025,9 @@ export default function App() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-[16px] p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-slate-900">إعدادات الورشة</h3>
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {isAccountantMode ? 'إعدادات وضع المحاسب' : 'إعدادات الورشة'}
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowShopModal(false)}
@@ -2010,132 +2037,251 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveShopName} className="space-y-2.5">
-              <label className="block text-sm font-bold text-slate-700">اسم الورشة</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={shopNameDraft}
-                  onChange={(e) => setShopNameDraft(e.target.value)}
-                  className="flex-1 min-h-[50px] px-4 rounded-[14px] border border-slate-200 bg-slate-50 text-base font-bold focus:outline-none focus:border-[#1A7F4B]"
-                />
-                <button
-                  type="submit"
-                  className="min-h-[50px] px-5 rounded-[14px] bg-[#1A7F4B] text-white font-extrabold text-sm whitespace-nowrap"
-                >
-                  حفظ
-                </button>
-              </div>
-            </form>
-
-            {session.status !== 'trial' && (
-              <div className="border-t border-slate-100 pt-4 space-y-2.5">
-                <p className="text-sm font-extrabold text-slate-800">الاشتراك</p>
-                <div
-                  className={`rounded-[14px] p-3.5 space-y-1 ${
-                    session.status === 'pending_payment' ? 'bg-amber-50' : 'bg-emerald-50'
-                  }`}
-                >
-                  <p
-                    className={`text-xs font-extrabold ${
-                      session.status === 'pending_payment' ? 'text-amber-900' : 'text-[#1A7F4B]'
-                    }`}
-                  >
-                    {session.status === 'pending_payment'
-                      ? `طلب اشتراك (${session.pendingPlan || 90} يوم) بانتظار التفعيل`
-                      : `اشتراك مفعل (${session.planDays} يوم)`}
-                  </p>
-                  {session.status === 'active' ? (
-                    <p className="text-[11px] font-semibold text-slate-600">
-                      ينتهي بتاريخ {formatArabicDate(session.expiresAt)}
+            {isAccountantMode ? (
+              <div className="bg-amber-50 border border-amber-200 rounded-[16px] p-4 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                    <UserCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-extrabold text-slate-900">
+                      أنت الآن في وضع المحاسب / الموظف
                     </p>
-                  ) : (
-                    <p className="text-[11px] font-semibold text-slate-600">
-                      للتواصل عبر الواتس {WHATSAPP_SUPPORT_DISPLAY}-أ. نبيل الزريقي
+                    <p className="text-[11px] font-semibold text-slate-600 leading-relaxed">
+                      صلاحيات محدودة بدون المبيعات/المشتريات اليومية، الأرباح التراكمية، سعر التكلفة، أو كشف الحساب.
                     </p>
-                  )}
+                  </div>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => {
                     setShowShopModal(false);
-                    setShowUpgradeScreen(true);
+                    if (pinEnabled) {
+                      setShowOwnerUnlockModal(true);
+                    } else {
+                      applyAccountantMode(false);
+                    }
                   }}
-                  className="w-full min-h-[48px] rounded-[14px] bg-[#1A7F4B] text-white font-extrabold text-sm flex items-center justify-center gap-2"
+                  className="w-full min-h-[48px] rounded-[14px] bg-[#1A7F4B] text-white font-extrabold text-sm flex items-center justify-center gap-2 active:scale-[0.98]"
                 >
-                  <CreditCard className="w-4 h-4" />
-                  <span>تجديد الاشتراك</span>
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>
+                    {pinEnabled
+                      ? 'الدخول كصاحب الورشة (يتطلب رمز صاحب الورشة)'
+                      : 'العودة إلى وضع صاحب الورشة'}
+                  </span>
                 </button>
-
-                <a
-                  href={buildSupportWhatsAppUrl({
-                    ownerName: session.ownerName,
-                    shopName: session.shopName,
-                    phoneNumber: session.phoneNumber,
-                    reason: 'دعم فني / اشتراك',
-                  })}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full min-h-[46px] rounded-[14px] bg-emerald-50 text-[#1A7F4B] font-extrabold text-sm flex items-center justify-center gap-2"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>تواصل واتساب ({WHATSAPP_SUPPORT_DISPLAY})</span>
-                </a>
               </div>
-            )}
-
-            <div className="border-t border-slate-100 pt-4 space-y-2.5">
-              <p className="text-sm font-extrabold text-slate-800">القفل الرقمي عند العودة</p>
-              {pinEnabled ? (
-                <div className="bg-emerald-50 rounded-[14px] p-3.5 space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#1A7F4B]">
-                    <Lock className="w-4 h-4 shrink-0" />
-                    <span>القفل الرقمي الزجاجي مفعّل تلقائياً عند العودة للتطبيق</span>
+            ) : (
+              <>
+                <form onSubmit={handleSaveShopName} className="space-y-2.5">
+                  <label className="block text-sm font-bold text-slate-700">اسم الورشة</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={shopNameDraft}
+                      onChange={(e) => setShopNameDraft(e.target.value)}
+                      className="flex-1 min-h-[50px] px-4 rounded-[14px] border border-slate-200 bg-slate-50 text-base font-bold focus:outline-none focus:border-[#1A7F4B]"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[50px] px-5 rounded-[14px] bg-[#1A7F4B] text-white font-extrabold text-sm whitespace-nowrap"
+                    >
+                      حفظ
+                    </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                </form>
+
+                {session.status !== 'trial' && (
+                  <div className="border-t border-slate-100 pt-4 space-y-2.5">
+                    <p className="text-sm font-extrabold text-slate-800">الاشتراك</p>
+                    <div
+                      className={`rounded-[14px] p-3.5 space-y-1 ${
+                        session.status === 'pending_payment' ? 'bg-amber-50' : 'bg-emerald-50'
+                      }`}
+                    >
+                      <p
+                        className={`text-xs font-extrabold ${
+                          session.status === 'pending_payment' ? 'text-amber-900' : 'text-[#1A7F4B]'
+                        }`}
+                      >
+                        {session.status === 'pending_payment'
+                          ? `طلب اشتراك (${session.pendingPlan || 90} يوم) بانتظار التفعيل`
+                          : `اشتراك مفعل (${session.planDays} يوم)`}
+                      </p>
+                      {session.status === 'active' ? (
+                        <p className="text-[11px] font-semibold text-slate-600">
+                          ينتهي بتاريخ {formatArabicDate(session.expiresAt)}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] font-semibold text-slate-600">
+                          للتواصل عبر الواتس {WHATSAPP_SUPPORT_DISPLAY}-أ. نبيل الزريقي
+                        </p>
+                      )}
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => {
                         setShowShopModal(false);
-                        setShowPinSetup(true);
+                        setShowUpgradeScreen(true);
                       }}
-                      className="min-h-[42px] rounded-[12px] bg-white text-[#1A7F4B] border border-[#1A7F4B]/20 text-xs font-extrabold"
+                      className="w-full min-h-[48px] rounded-[14px] bg-[#1A7F4B] text-white font-extrabold text-sm flex items-center justify-center gap-2"
                     >
-                      تغيير الرمز
+                      <CreditCard className="w-4 h-4" />
+                      <span>تجديد الاشتراك</span>
                     </button>
+
+                    <a
+                      href={buildSupportWhatsAppUrl({
+                        ownerName: session.ownerName,
+                        shopName: session.shopName,
+                        phoneNumber: session.phoneNumber,
+                        reason: 'دعم فني / اشتراك',
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[46px] rounded-[14px] bg-emerald-50 text-[#1A7F4B] font-extrabold text-sm flex items-center justify-center gap-2"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>تواصل واتساب ({WHATSAPP_SUPPORT_DISPLAY})</span>
+                    </a>
+                  </div>
+                )}
+
+                <div className="border-t border-slate-100 pt-4 space-y-2.5">
+                  <p className="text-sm font-extrabold text-slate-800">
+                    القفل الرقمي لصاحب الورشة
+                  </p>
+                  {pinEnabled ? (
+                    <div className="bg-emerald-50 rounded-[14px] p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-[#1A7F4B]">
+                        <Lock className="w-4 h-4 shrink-0" />
+                        <span>القفل الرقمي الزجاجي مفعّل تلقائياً عند العودة للتطبيق</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowShopModal(false);
+                            setPinSetupRole('owner');
+                            setShowPinSetup(true);
+                          }}
+                          className="min-h-[42px] rounded-[12px] bg-white text-[#1A7F4B] border border-[#1A7F4B]/20 text-xs font-extrabold"
+                        >
+                          تغيير الرمز
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            disableMerchantPin(merchantId);
+                            setPinEnabled(false);
+                            if (!accountantPinEnabled) {
+                              setIsPinLocked(false);
+                            }
+                          }}
+                          className="min-h-[42px] rounded-[12px] bg-red-50 text-red-700 text-xs font-extrabold"
+                        >
+                          إيقاف القفل
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-slate-50 rounded-[14px] p-3.5 space-y-2.5">
+                      <p className="text-xs font-semibold text-slate-600 leading-relaxed">
+                        ننصح بتفعيل شاشة إغلاق رقمية زجاجية لحماية حسابات ورشتك عند العودة إلى التطبيق.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowShopModal(false);
+                          setPinSetupRole('owner');
+                          setShowPinSetup(true);
+                        }}
+                        className="w-full min-h-[44px] rounded-[12px] bg-slate-900 text-white text-xs font-extrabold flex items-center justify-center gap-2"
+                      >
+                        <Lock className="w-4 h-4" />
+                        <span>تفعيل القفل الرقمي (4 أرقام)</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Independent Accountant / Employee PIN Setup */}
+                <div className="border-t border-slate-100 pt-4 space-y-2.5">
+                  <p className="text-sm font-extrabold text-slate-800">
+                    كود المحاسب / الموظف (صلاحيات محدودة)
+                  </p>
+                  <p className="text-[11px] font-semibold text-slate-500 leading-relaxed">
+                    كود مستقل يتيح للمحاسب تسجيل التصليحات والمبيعات والسندات دون ظهور المبيعات/المشتريات والأرباح اليومية والتراكمية أو سعر التكلفة أو كشف الحساب.
+                  </p>
+
+                  {!pinEnabled && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] font-bold text-amber-900">
+                      ملاحظة: فعّل رمز صاحب الورشة أولاً حتى لا يتمكن المحاسب من العودة إلى صلاحيات صاحب الورشة.
+                    </div>
+                  )}
+
+                  {accountantPinEnabled ? (
+                    <div className="bg-emerald-50 rounded-[14px] p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-[#1A7F4B]">
+                        <UserCheck className="w-4 h-4 shrink-0" />
+                        <span>كود المحاسب مفعّل ومستقل عن رمز صاحب الورشة</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          applyAccountantMode(true);
+                          setShowShopModal(false);
+                        }}
+                        className="w-full min-h-[44px] rounded-[12px] bg-[#1A7F4B] text-white text-xs font-extrabold flex items-center justify-center gap-2"
+                      >
+                        <UserCheck className="w-4 h-4" />
+                        <span>الدخول الآن بوضع المحاسب</span>
+                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowShopModal(false);
+                            setPinSetupRole('accountant');
+                            setShowPinSetup(true);
+                          }}
+                          className="min-h-[42px] rounded-[12px] bg-white text-[#1A7F4B] border border-[#1A7F4B]/20 text-xs font-extrabold"
+                        >
+                          تغيير كود المحاسب
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            disableAccountantPin(merchantId);
+                            setAccountantPinEnabled(false);
+                            applyAccountantMode(false);
+                          }}
+                          className="min-h-[42px] rounded-[12px] bg-red-50 text-red-700 text-xs font-extrabold"
+                        >
+                          إيقاف كود المحاسب
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
                     <button
                       type="button"
                       onClick={() => {
-                        disableMerchantPin(merchantId);
-                        setPinEnabled(false);
-                        setIsPinLocked(false);
+                        setShowShopModal(false);
+                        setPinSetupRole('accountant');
+                        setShowPinSetup(true);
                       }}
-                      className="min-h-[42px] rounded-[12px] bg-red-50 text-red-700 text-xs font-extrabold"
+                      className="w-full min-h-[46px] rounded-[12px] bg-emerald-50 text-[#1A7F4B] border border-[#1A7F4B]/25 text-xs font-extrabold flex items-center justify-center gap-2"
                     >
-                      إيقاف القفل
+                      <UserCheck className="w-4 h-4" />
+                      <span>تفعيل كود المحاسب / الموظف (4 أرقام)</span>
                     </button>
-                  </div>
+                  )}
                 </div>
-              ) : (
-                <div className="bg-slate-50 rounded-[14px] p-3.5 space-y-2.5">
-                  <p className="text-xs font-semibold text-slate-600 leading-relaxed">
-                    ننصح بتفعيل شاشة إغلاق رقمية زجاجية لحماية حسابات ورشتك عند العودة إلى التطبيق.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowShopModal(false);
-                      setShowPinSetup(true);
-                    }}
-                    className="w-full min-h-[44px] rounded-[12px] bg-slate-900 text-white text-xs font-extrabold flex items-center justify-center gap-2"
-                  >
-                    <Lock className="w-4 h-4" />
-                    <span>تفعيل القفل الرقمي (4 أرقام)</span>
-                  </button>
-                </div>
-              )}
-            </div>
+              </>
+            )}
 
             <div className="border-t border-slate-100 pt-3 space-y-2">
               <button
@@ -2164,20 +2310,23 @@ export default function App() {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setShowShopModal(false);
-                  clearMerchantSession();
-                  setIsPinLocked(false);
-                  setSession(null);
-                  setRegistrationError(null);
-                }}
-                className="w-full min-h-[46px] rounded-[14px] bg-slate-100 text-slate-700 font-extrabold text-xs flex items-center justify-center gap-1.5"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>تبديل الحساب</span>
-              </button>
+              {!isAccountantMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShopModal(false);
+                    clearMerchantSession();
+                    setIsPinLocked(false);
+                    applyAccountantMode(false);
+                    setSession(null);
+                    setRegistrationError(null);
+                  }}
+                  className="w-full min-h-[46px] rounded-[14px] bg-slate-100 text-slate-700 font-extrabold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>تبديل الحساب</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -2187,10 +2336,15 @@ export default function App() {
         <GlassPinLockModal
           mode="setup"
           merchantId={merchantId}
+          targetRole={pinSetupRole}
           shopName={session.shopName || state.profile.merchantName || 'ورشة الإصلاح'}
           onSuccess={() => {
-            setPinEnabled(true);
-            setShowPinAdvice(false);
+            if (pinSetupRole === 'accountant') {
+              setAccountantPinEnabled(true);
+            } else {
+              setPinEnabled(true);
+              setShowPinAdvice(false);
+            }
             setShowPinSetup(false);
             setIsPinLocked(false);
           }}
@@ -2198,18 +2352,40 @@ export default function App() {
         />
       )}
 
-      {isPinLocked && pinEnabled && !showAdminModal && (
+      {isPinLocked && (pinEnabled || accountantPinEnabled) && !showAdminModal && (
         <GlassPinLockModal
           mode="unlock"
           merchantId={merchantId}
           shopName={session.shopName || state.profile.merchantName || 'ورشة الإصلاح'}
-          onSuccess={() => setIsPinLocked(false)}
-          onSwitchAccount={() => {
-            clearMerchantSession();
-            setIsPinLocked(false);
-            setSession(null);
-            setRegistrationError(null);
+          onUnlockSuccess={(role) => {
+            applyAccountantMode(role === 'accountant');
           }}
+          onSuccess={() => setIsPinLocked(false)}
+          onSwitchAccount={
+            isAccountantMode
+              ? undefined
+              : () => {
+                  clearMerchantSession();
+                  setIsPinLocked(false);
+                  applyAccountantMode(false);
+                  setSession(null);
+                  setRegistrationError(null);
+                }
+          }
+        />
+      )}
+
+      {showOwnerUnlockModal && (
+        <GlassPinLockModal
+          mode="unlock"
+          merchantId={merchantId}
+          requireOwnerOnly={true}
+          shopName={session.shopName || state.profile.merchantName || 'ورشة الإصلاح'}
+          onUnlockSuccess={() => {
+            applyAccountantMode(false);
+          }}
+          onSuccess={() => setShowOwnerUnlockModal(false)}
+          onCancel={() => setShowOwnerUnlockModal(false)}
         />
       )}
 
@@ -2231,25 +2407,33 @@ export default function App() {
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
-                <p className="text-[11px] font-bold text-slate-500">إجمالي البيع</p>
-                <p className="text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                  {formatRiyal(openDayContext.totalSales)} ريال
-                </p>
-              </div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3">
-                <p className="text-[11px] font-bold text-[#1A7F4B]">إجمالي الربح</p>
-                <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
-                  {formatRiyal(openDayContext.totalProfit)} ريال
-                </p>
-              </div>
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
-                <p className="text-[11px] font-bold text-slate-500">إجمالي المشتريات</p>
-                <p className="text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                  {formatRiyal(openDayContext.totalPurchases)} ريال
-                </p>
-              </div>
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
+              {!isAccountantMode && (
+                <>
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
+                    <p className="text-[11px] font-bold text-slate-500">إجمالي البيع</p>
+                    <p className="text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
+                      {formatRiyal(openDayContext.totalSales)} ريال
+                    </p>
+                  </div>
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3">
+                    <p className="text-[11px] font-bold text-[#1A7F4B]">إجمالي الربح</p>
+                    <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums mt-0.5">
+                      {formatRiyal(openDayContext.totalProfit)} ريال
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
+                    <p className="text-[11px] font-bold text-slate-500">إجمالي المشتريات</p>
+                    <p className="text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
+                      {formatRiyal(openDayContext.totalPurchases)} ريال
+                    </p>
+                  </div>
+                </>
+              )}
+              <div
+                className={`bg-slate-50 border border-slate-200 rounded-2xl p-3 ${
+                  isAccountantMode ? 'col-span-2' : ''
+                }`}
+              >
                 <p className="text-[11px] font-bold text-slate-500">عدد عمليات البيع</p>
                 <p className="text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
                   {openDayContext.salesCount} عملية

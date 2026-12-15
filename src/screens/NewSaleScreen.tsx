@@ -22,6 +22,7 @@ import {
 import { makeSafeId } from '../services/shopStore';
 
 interface NewSaleScreenProps {
+  isAccountantMode?: boolean;
   products: Product[];
   customers: Customer[];
   onSaveSale: (sale: Sale) => void;
@@ -31,6 +32,7 @@ interface NewSaleScreenProps {
 const QUICK_ITEMS = ['فيوز', 'موسفيت', 'مكثف', 'ريليه', 'تيب', 'قصدير'];
 
 export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
+  isAccountantMode = false,
   products,
   customers,
   onSaveSale,
@@ -224,7 +226,11 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     };
 
     onSaveSale(newSale);
-    setSuccessMessage(`تم تسجيل البيع، ربحك ${formatRiyal(profit)} ريال`);
+    setSuccessMessage(
+      isAccountantMode
+        ? 'تم تسجيل البيع بنجاح'
+        : `تم تسجيل البيع، ربحك ${formatRiyal(profit)} ريال`
+    );
     setItems([]);
     setManualNote('');
     setCustomSellingStr('');
@@ -420,10 +426,18 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
                       {item.name} - <span className="text-[#1A7F4B]">{item.unit}</span>
                     </p>
                     <p className="text-xs text-slate-500 font-semibold tabular-nums">
-                      التكلفة: {formatRiyal(item.costPrice)} · البيع: {formatRiyal(item.sellingPrice)} · الربح:{' '}
-                      <span className={item.profit >= 0 ? 'text-[#1A7F4B]' : 'text-red-600'}>
-                        {formatRiyal(item.profit)}
-                      </span>
+                      {!isAccountantMode && (
+                        <>التكلفة: {formatRiyal(item.costPrice)} · </>
+                      )}
+                      البيع: {formatRiyal(item.sellingPrice)}
+                      {!isAccountantMode && (
+                        <>
+                          {' · '}الربح:{' '}
+                          <span className={item.profit >= 0 ? 'text-[#1A7F4B]' : 'text-red-600'}>
+                            {formatRiyal(item.profit)}
+                          </span>
+                        </>
+                      )}
                     </p>
                   </div>
                   <p className="text-base font-extrabold text-slate-900 tabular-nums">
@@ -566,7 +580,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3 pt-1">
+        <div className={`grid ${isAccountantMode ? 'grid-cols-1' : 'grid-cols-2'} gap-3 pt-1`}>
           <div className="rounded-[14px] bg-slate-50 p-3.5">
             <p className="text-xs font-bold text-slate-500">باقي عليه</p>
             <p
@@ -581,16 +595,18 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
             )}
           </div>
 
-          <div className="rounded-[14px] bg-[#1A7F4B]/10 p-3.5">
-            <p className="text-xs font-bold text-[#1A7F4B]">ربحك من هذي البيعة</p>
-            <p
-              className={`text-xl font-extrabold tabular-nums mt-0.5 ${
-                profit >= 0 ? 'text-[#1A7F4B]' : 'text-red-600'
-              }`}
-            >
-              {formatRiyal(profit)} ريال
-            </p>
-          </div>
+          {!isAccountantMode && (
+            <div className="rounded-[14px] bg-[#1A7F4B]/10 p-3.5">
+              <p className="text-xs font-bold text-[#1A7F4B]">ربحك من هذي البيعة</p>
+              <p
+                className={`text-xl font-extrabold tabular-nums mt-0.5 ${
+                  profit >= 0 ? 'text-[#1A7F4B]' : 'text-red-600'
+                }`}
+              >
+                {formatRiyal(profit)} ريال
+              </p>
+            </div>
+          )}
         </div>
 
         <button

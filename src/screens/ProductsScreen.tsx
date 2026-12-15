@@ -12,6 +12,7 @@ import { Product, formatRiyal } from '../types';
 import { makeSafeId } from '../services/shopStore';
 
 interface ProductsScreenProps {
+  isAccountantMode?: boolean;
   products: Product[];
   onUpsertProduct: (product: Product) => void;
   onDeleteProduct: (productId: string) => void;
@@ -20,6 +21,7 @@ interface ProductsScreenProps {
 type StockFilter = 'all' | 'in_stock' | 'needs_attention';
 
 export const ProductsScreen: React.FC<ProductsScreenProps> = ({
+  isAccountantMode = false,
   products,
   onUpsertProduct,
   onDeleteProduct,
@@ -45,12 +47,16 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
     let needsAttention = 0;
     for (const p of products) {
       if (p.stock !== null && p.stock > 0) inStock += 1;
-      if (p.sellingPrice === null || p.costPrice === null || (p.stock !== null && p.stock <= 2)) {
+      if (
+        p.sellingPrice === null ||
+        (!isAccountantMode && p.costPrice === null) ||
+        (p.stock !== null && p.stock <= 2)
+      ) {
         needsAttention += 1;
       }
     }
     return { all: products.length, inStock, needsAttention };
-  }, [products]);
+  }, [products, isAccountantMode]);
 
   const filteredProducts = useMemo(() => {
     const q = query.trim();
@@ -60,14 +66,14 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
         if (stockFilter === 'needs_attention') {
           return (
             p.sellingPrice === null ||
-            p.costPrice === null ||
+            (!isAccountantMode && p.costPrice === null) ||
             (p.stock !== null && p.stock <= 2)
           );
         }
         return true;
       })
       .filter((p) => !q || p.name.includes(q) || (p.note && p.note.includes(q)));
-  }, [products, query, stockFilter]);
+  }, [products, query, stockFilter, isAccountantMode]);
 
   const profitInsights = useMemo(() => {
     const priced = products.filter(
@@ -148,7 +154,11 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
       name: name.trim(),
       unit: unit.trim() || 'قطعة',
       note: note.trim(),
-      costPrice: parsedCost !== null && Number.isFinite(parsedCost) && parsedCost >= 0 ? parsedCost : null,
+      costPrice: isAccountantMode
+        ? editingProduct.costPrice
+        : parsedCost !== null && Number.isFinite(parsedCost) && parsedCost >= 0
+          ? parsedCost
+          : null,
       sellingPrice: parsedSell !== null && Number.isFinite(parsedSell) && parsedSell >= 0 ? parsedSell : null,
       stock: parsedStock !== null && Number.isFinite(parsedStock) && parsedStock >= 0 ? parsedStock : null,
       inventoryCategory: 'spare_part',
@@ -221,7 +231,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
         </button>
       </div>
 
-      {(profitInsights.best || profitInsights.worst) && (
+      {!isAccountantMode && (profitInsights.best || profitInsights.worst) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {profitInsights.best && (
             <div className="bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] flex items-center justify-between gap-3">
@@ -299,10 +309,14 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                   {product.name} - <span className="text-[#1A7F4B]">{product.unit}</span>
                 </p>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-semibold tabular-nums">
-                  <span>
-                    التكلفة: {product.costPrice !== null ? formatRiyal(product.costPrice) : '—'}
-                  </span>
-                  <span aria-hidden="true">·</span>
+                  {!isAccountantMode && (
+                    <>
+                      <span>
+                        التكلفة: {product.costPrice !== null ? formatRiyal(product.costPrice) : '—'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  )}
                   <span>
                     البيع: {product.sellingPrice !== null ? formatRiyal(product.sellingPrice) : '—'}
                   </span>
@@ -319,7 +333,13 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
               </div>
 
               <div className="text-left shrink-0">
-                {isLoss ? (
+                {isAccountantMode ? (
+                  <span className="text-sm font-extrabold text-[#1A7F4B] tabular-nums">
+                    {product.sellingPrice !== null
+                      ? `${formatRiyal(product.sellingPrice)} ريال`
+                      : 'أضف السعر'}
+                  </span>
+                ) : isLoss ? (
                   <div className="text-red-600 font-extrabold text-xs flex items-center gap-1">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     <span>تبيع بخسارة!</span>
@@ -402,19 +422,21 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700">سعر التكلفة (ريال)</label>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={costStr}
-                  onChange={(e) => setCostStr(e.target.value)}
-                  placeholder="فارغ"
-                  className="w-full min-h-[52px] px-4 rounded-[14px] border border-slate-200 bg-slate-50 text-lg font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
-                />
-              </div>
+            <div className={`grid ${isAccountantMode ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
+              {!isAccountantMode && (
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-bold text-slate-700">سعر التكلفة (ريال)</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={costStr}
+                    onChange={(e) => setCostStr(e.target.value)}
+                    placeholder="فارغ"
+                    className="w-full min-h-[52px] px-4 rounded-[14px] border border-slate-200 bg-slate-50 text-lg font-extrabold tabular-nums focus:outline-none focus:border-[#1A7F4B]"
+                  />
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <label className="block text-sm font-bold text-slate-700">سعر البيع (ريال)</label>
@@ -430,7 +452,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
               </div>
             </div>
 
-            {liveProfit !== null && (
+            {!isAccountantMode && liveProfit !== null && (
               <div
                 className={`rounded-[14px] p-3.5 flex items-center justify-between ${
                   isSellingAtLoss ? 'bg-red-50 border border-red-200 text-red-700' : 'bg-[#1A7F4B]/10 text-[#1A7F4B]'

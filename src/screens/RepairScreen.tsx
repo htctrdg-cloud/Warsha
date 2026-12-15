@@ -18,6 +18,7 @@ import {
   Package,
   Phone,
   Calendar,
+  Printer,
 } from 'lucide-react';
 import {
   Customer,
@@ -64,6 +65,7 @@ export interface CreateRepairPayload {
 
 interface RepairScreenProps {
   shopName: string;
+  isAccountantMode?: boolean;
   repairs: RepairOrder[];
   repairCategories: RepairDeviceCategory[];
   customers: Customer[];
@@ -99,6 +101,7 @@ const STATUS_TABS: { id: RepairStatus; label: string }[] = [
 
 export const RepairScreen: React.FC<RepairScreenProps> = ({
   shopName,
+  isAccountantMode = false,
   repairs,
   repairCategories,
   customers,
@@ -160,6 +163,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
   const [notesDraft, setNotesDraft] = useState('');
   const [feeSavedMsg, setFeeSavedMsg] = useState(false);
   const [confirmCancelRepair, setConfirmCancelRepair] = useState(false);
+  const [showThermalStickerModal, setShowThermalStickerModal] = useState(false);
 
   // Receipt Voucher modal state
   const [voucherModalState, setVoucherModalState] = useState<{
@@ -439,11 +443,21 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
             <span>رجوع لقائمة التصليح</span>
           </button>
 
-          <span
-            className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold ${statusMeta.bgClass} ${statusMeta.textClass} ${statusMeta.borderClass}`}
-          >
-            {statusMeta.label}
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowThermalStickerModal(true)}
+              className="min-h-[40px] px-3 rounded-xl bg-slate-900 text-white text-xs font-extrabold inline-flex items-center gap-1.5 active:scale-[0.98]"
+            >
+              <Printer className="w-4 h-4" />
+              <span>ملصق الجهاز</span>
+            </button>
+            <span
+              className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold ${statusMeta.bgClass} ${statusMeta.textClass} ${statusMeta.borderClass}`}
+            >
+              {statusMeta.label}
+            </span>
+          </div>
         </div>
 
         {/* Device & Customer Header Card */}
@@ -754,6 +768,14 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
                 )}
               </div>
             )}
+          <button
+            type="button"
+            onClick={() => setShowThermalStickerModal(true)}
+            className="w-full min-h-[48px] rounded-[14px] bg-slate-900 text-white font-extrabold text-sm flex items-center justify-center gap-2 active:scale-[0.98]"
+          >
+            <Printer className="w-4 h-4" />
+            <span>طباعة ملصق الجهاز (طابعة حرارية)</span>
+          </button>
         </div>
 
         {/* Receipt Vouchers Linked to this Repair / Customer */}
@@ -822,6 +844,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
         {showSheetPartModal && (
           <SimilarPartConfirmModal
             products={products}
+            isAccountantMode={isAccountantMode}
             onUpsertProduct={onUpsertProduct}
             onConfirmPart={(selection) => {
               onAddPartToRepair(activeRepair.id, selection);
@@ -847,6 +870,72 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
             onReverseVoucher={onReverseVoucher}
             onClose={() => setVoucherModalState(null)}
           />
+        )}
+
+        {showThermalStickerModal && (
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 print:bg-transparent print:p-0">
+            <div
+              id="thermal-sticker-print-area"
+              className="bg-white text-slate-900 w-full max-w-sm rounded-[20px] p-6 space-y-4 shadow-2xl border-2 border-slate-900"
+              dir="rtl"
+            >
+              <div className="text-center pb-3 border-b-2 border-dashed border-slate-300 space-y-1">
+                <h3 className="text-lg font-black tracking-tight">{shopName}</h3>
+                <p className="text-xs font-bold text-slate-600">ملصق فني لصيانة الأجهزة</p>
+              </div>
+
+              <div className="space-y-2 text-sm font-extrabold">
+                <div className="flex justify-between gap-2 border-b border-slate-200 pb-1.5">
+                  <span className="text-slate-500 shrink-0">رقم المتابعة:</span>
+                  <span className="text-lg text-emerald-700 tabular-nums">
+                    #{activeRepair.trackingNumber}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 border-b border-slate-200 pb-1.5">
+                  <span className="text-slate-500 shrink-0">اسم الزبون:</span>
+                  <span className="text-left break-words">{activeRepair.customerName}</span>
+                </div>
+                <div className="flex justify-between gap-2 border-b border-slate-200 pb-1.5">
+                  <span className="text-slate-500 shrink-0">مواصفات الجهاز:</span>
+                  <span className="text-left break-words">
+                    {[activeRepair.deviceCategory, activeRepair.power]
+                      .filter(Boolean)
+                      .join(' - ') || '—'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 border-b border-slate-200 pb-1.5">
+                  <span className="text-slate-500 shrink-0">الرقم التسلسلي:</span>
+                  <span className="tabular-nums font-mono text-left break-all">
+                    {activeRepair.model || '—'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 pb-1">
+                  <span className="text-slate-500 shrink-0">تاريخ الاستلام:</span>
+                  <span className="text-xs tabular-nums">
+                    {formatArabicFullDate(activeRepair.receivedAt)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="no-print pt-3 border-t-2 border-dashed border-slate-300 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex-1 min-h-[48px] rounded-xl bg-slate-900 text-white font-extrabold text-sm flex items-center justify-center gap-2"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>طباعة الملصق</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowThermalStickerModal(false)}
+                  className="min-h-[48px] px-4 rounded-xl bg-slate-100 text-slate-700 font-extrabold text-sm"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     );
@@ -1297,6 +1386,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
       {showIntakePartModal && (
         <SimilarPartConfirmModal
           products={productsWithStagedDeduction}
+          isAccountantMode={isAccountantMode}
           onUpsertProduct={onUpsertProduct}
           onConfirmPart={(selection) => {
             setIntakeParts((prev) => [...prev, selection]);

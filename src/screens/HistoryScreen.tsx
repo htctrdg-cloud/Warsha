@@ -28,6 +28,7 @@ import {
 import { OpenDayContext } from '../lib/dayClosing';
 
 interface HistoryScreenProps {
+  isAccountantMode?: boolean;
   closedDays: ClosedDayRecord[];
   openDayContext?: OpenDayContext;
   sales?: Sale[];
@@ -37,6 +38,7 @@ interface HistoryScreenProps {
 }
 
 export const HistoryScreen: React.FC<HistoryScreenProps> = ({
+  isAccountantMode = false,
   closedDays,
   openDayContext,
   sales = [],
@@ -160,27 +162,35 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
       </div>
 
       {/* Cumulative Department Reports Summary */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div
+        className={`grid ${
+          isAccountantMode ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'
+        } gap-2.5`}
+      >
         {departmentFilter === 'all' && (
           <>
-            <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
-              <p className="text-[11px] font-bold text-slate-500">إجمالي إيرادات الورشة</p>
-              <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                {formatRiyal(reportTotals.allSales)} <span className="text-[11px]">ريال</span>
-              </p>
-            </div>
-            <div className="bg-[#1A7F4B] text-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(26,127,75,0.2)]">
-              <p className="text-[11px] font-bold text-white/90">إجمالي الأرباح التراكمي</p>
-              <p className="text-lg font-extrabold tabular-nums mt-1">
-                {formatRiyal(reportTotals.allProfit)} <span className="text-[11px]">ريال</span>
-              </p>
-            </div>
-            <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
-              <p className="text-[11px] font-bold text-slate-500">مشتريات قطع الغيار</p>
-              <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                {formatRiyal(reportTotals.allPurchases)} <span className="text-[11px]">ريال</span>
-              </p>
-            </div>
+            {!isAccountantMode && (
+              <>
+                <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+                  <p className="text-[11px] font-bold text-slate-500">إجمالي إيرادات الورشة</p>
+                  <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
+                    {formatRiyal(reportTotals.allSales)} <span className="text-[11px]">ريال</span>
+                  </p>
+                </div>
+                <div className="bg-[#1A7F4B] text-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(26,127,75,0.2)]">
+                  <p className="text-[11px] font-bold text-white/90">إجمالي الأرباح التراكمي</p>
+                  <p className="text-lg font-extrabold tabular-nums mt-1">
+                    {formatRiyal(reportTotals.allProfit)} <span className="text-[11px]">ريال</span>
+                  </p>
+                </div>
+                <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+                  <p className="text-[11px] font-bold text-slate-500">مشتريات قطع الغيار</p>
+                  <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
+                    {formatRiyal(reportTotals.allPurchases)} <span className="text-[11px]">ريال</span>
+                  </p>
+                </div>
+              </>
+            )}
             <div className="bg-emerald-50 border border-emerald-200 rounded-[16px] p-3.5">
               <p className="text-[11px] font-bold text-[#1A7F4B]">رصيد الصندوق النقدي</p>
               <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
@@ -188,58 +198,83 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                 <span className="text-[11px]">ريال</span>
               </p>
             </div>
+            {isAccountantMode && (
+              <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+                <p className="text-[11px] font-bold text-slate-500">تحصيل سندات القبض</p>
+                <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+                  {formatRiyal(reportTotals.vouchersNet)} <span className="text-[11px]">ريال</span>
+                </p>
+              </div>
+            )}
           </>
         )}
 
         {departmentFilter === 'direct_parts' && (
           <>
-            <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
-              <p className="text-[11px] font-bold text-slate-500">مبيعات القطع المباشرة</p>
-              <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                {formatRiyal(reportTotals.directPartsSales)} <span className="text-[11px]">ريال</span>
-              </p>
-            </div>
-            <div className="bg-[#1A7F4B] text-white rounded-[16px] p-3.5">
-              <p className="text-[11px] font-bold text-white/90">أرباح مبيعات القطع</p>
-              <p className="text-lg font-extrabold tabular-nums mt-1">
-                {formatRiyal(reportTotals.directPartsProfit)} <span className="text-[11px]">ريال</span>
-              </p>
-            </div>
-            <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
-              <p className="text-[11px] font-bold text-slate-500">مشتريات قطع الغيار</p>
-              <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                {formatRiyal(reportTotals.directPartsPurchases)} <span className="text-[11px]">ريال</span>
-              </p>
-            </div>
+            {!isAccountantMode && (
+              <>
+                <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+                  <p className="text-[11px] font-bold text-slate-500">مبيعات القطع المباشرة</p>
+                  <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
+                    {formatRiyal(reportTotals.directPartsSales)} <span className="text-[11px]">ريال</span>
+                  </p>
+                </div>
+                <div className="bg-[#1A7F4B] text-white rounded-[16px] p-3.5">
+                  <p className="text-[11px] font-bold text-white/90">أرباح مبيعات القطع</p>
+                  <p className="text-lg font-extrabold tabular-nums mt-1">
+                    {formatRiyal(reportTotals.directPartsProfit)} <span className="text-[11px]">ريال</span>
+                  </p>
+                </div>
+                <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+                  <p className="text-[11px] font-bold text-slate-500">مشتريات قطع الغيار</p>
+                  <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
+                    {formatRiyal(reportTotals.directPartsPurchases)} <span className="text-[11px]">ريال</span>
+                  </p>
+                </div>
+              </>
+            )}
             <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
               <p className="text-[11px] font-bold text-slate-500">تحصيل سندات القبض</p>
               <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
                 {formatRiyal(reportTotals.vouchersNet)} <span className="text-[11px]">ريال</span>
               </p>
             </div>
+            {isAccountantMode && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-[16px] p-3.5">
+                <p className="text-[11px] font-bold text-[#1A7F4B]">رصيد الصندوق النقدي</p>
+                <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+                  {formatRiyal(openDayContext?.closingCashBalance ?? 0)}{' '}
+                  <span className="text-[11px]">ريال</span>
+                </p>
+              </div>
+            )}
           </>
         )}
 
         {departmentFilter === 'repair' && (
           <>
-            <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
-              <p className="text-[11px] font-bold text-slate-500">إيرادات الصيانة</p>
-              <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-                {formatRiyal(reportTotals.repairRevenue)} <span className="text-[11px]">ريال</span>
-              </p>
-            </div>
-            <div className="bg-[#1A7F4B] text-white rounded-[16px] p-3.5">
-              <p className="text-[11px] font-bold text-white/90">أرباح الصيانة</p>
-              <p className="text-lg font-extrabold tabular-nums mt-1">
-                {formatRiyal(reportTotals.repairProfit)} <span className="text-[11px]">ريال</span>
-              </p>
-            </div>
-            <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
-              <p className="text-[11px] font-bold text-slate-500">أجرة الإصلاح / القطع</p>
-              <p className="text-sm font-extrabold text-slate-900 tabular-nums mt-1">
-                {formatRiyal(reportTotals.repairFeesTotal)} / {formatRiyal(reportTotals.repairPartsTotal)}
-              </p>
-            </div>
+            {!isAccountantMode && (
+              <>
+                <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+                  <p className="text-[11px] font-bold text-slate-500">إيرادات الصيانة</p>
+                  <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
+                    {formatRiyal(reportTotals.repairRevenue)} <span className="text-[11px]">ريال</span>
+                  </p>
+                </div>
+                <div className="bg-[#1A7F4B] text-white rounded-[16px] p-3.5">
+                  <p className="text-[11px] font-bold text-white/90">أرباح الصيانة</p>
+                  <p className="text-lg font-extrabold tabular-nums mt-1">
+                    {formatRiyal(reportTotals.repairProfit)} <span className="text-[11px]">ريال</span>
+                  </p>
+                </div>
+                <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+                  <p className="text-[11px] font-bold text-slate-500">أجرة الإصلاح / القطع</p>
+                  <p className="text-sm font-extrabold text-slate-900 tabular-nums mt-1">
+                    {formatRiyal(reportTotals.repairFeesTotal)} / {formatRiyal(reportTotals.repairPartsTotal)}
+                  </p>
+                </div>
+              </>
+            )}
             <div className="bg-emerald-50 border border-emerald-200 rounded-[16px] p-3.5">
               <div className="flex items-center justify-between">
                 <p className="text-[11px] font-bold text-[#1A7F4B]">الأجهزة</p>
@@ -249,6 +284,14 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                 نشط {reportTotals.activeRepairsCount} · مُسلّم {reportTotals.deliveredRepairsCount}
               </p>
             </div>
+            {isAccountantMode && (
+              <div className="bg-white rounded-[16px] p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+                <p className="text-[11px] font-bold text-slate-500">تحصيل سندات القبض</p>
+                <p className="text-lg font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+                  {formatRiyal(reportTotals.vouchersNet)} <span className="text-[11px]">ريال</span>
+                </p>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -285,9 +328,18 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         <div className="bg-white rounded-[16px] shadow-[0_2px_10px_rgba(0,0,0,0.04)] overflow-hidden">
           <div className="grid grid-cols-12 items-center px-3.5 sm:px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-[11px] sm:text-xs font-extrabold text-slate-500">
             <span className="col-span-4">التاريخ</span>
-            <span className="col-span-3 text-center">بعت</span>
-            <span className="col-span-2 text-center">ربحك</span>
-            <span className="col-span-3 text-left pl-4">اشتريت</span>
+            {!isAccountantMode ? (
+              <>
+                <span className="col-span-3 text-center">بعت</span>
+                <span className="col-span-2 text-center">ربحك</span>
+                <span className="col-span-3 text-left pl-4">اشتريت</span>
+              </>
+            ) : (
+              <>
+                <span className="col-span-4 text-center">التحصيل</span>
+                <span className="col-span-4 text-left pl-4">العمليات</span>
+              </>
+            )}
           </div>
 
           <div className="divide-y divide-slate-100">
@@ -312,24 +364,43 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                   </div>
                 </div>
 
-                <div className="col-span-3 text-center">
-                  <span className="text-xs sm:text-sm font-extrabold text-slate-900 tabular-nums">
-                    {formatRiyal(day.totalSales)}
-                  </span>
-                </div>
+                {!isAccountantMode ? (
+                  <>
+                    <div className="col-span-3 text-center">
+                      <span className="text-xs sm:text-sm font-extrabold text-slate-900 tabular-nums">
+                        {formatRiyal(day.totalSales)}
+                      </span>
+                    </div>
 
-                <div className="col-span-2 text-center">
-                  <span className="text-xs sm:text-sm font-extrabold text-[#1A7F4B] tabular-nums">
-                    {formatRiyal(day.totalProfit)}
-                  </span>
-                </div>
+                    <div className="col-span-2 text-center">
+                      <span className="text-xs sm:text-sm font-extrabold text-[#1A7F4B] tabular-nums">
+                        {formatRiyal(day.totalProfit)}
+                      </span>
+                    </div>
 
-                <div className="col-span-3 flex items-center justify-end gap-1">
-                  <span className="text-xs sm:text-sm font-extrabold text-slate-700 tabular-nums">
-                    {formatRiyal(day.totalPurchases)}
-                  </span>
-                  <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
-                </div>
+                    <div className="col-span-3 flex items-center justify-end gap-1">
+                      <span className="text-xs sm:text-sm font-extrabold text-slate-700 tabular-nums">
+                        {formatRiyal(day.totalPurchases)}
+                      </span>
+                      <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="col-span-4 text-center">
+                      <span className="text-xs sm:text-sm font-extrabold text-[#1A7F4B] tabular-nums">
+                        {formatRiyal(day.totalDebtCollected ?? 0)}
+                      </span>
+                    </div>
+
+                    <div className="col-span-4 flex items-center justify-end gap-1">
+                      <span className="text-xs sm:text-sm font-extrabold text-slate-700 tabular-nums">
+                        {day.salesCount} عملية
+                      </span>
+                      <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
+                    </div>
+                  </>
+                )}
               </button>
             ))}
           </div>
@@ -368,28 +439,36 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
             {/* Summary Cards + Cashbox Carry-Forward */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200">
-                <p className="text-[11px] font-bold text-slate-500">إجمالي البيع</p>
-                <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
-                  {formatRiyal(selectedDay.totalSales)}{' '}
-                  <span className="text-[11px] font-semibold">ريال</span>
-                </p>
-              </div>
-              <div className="bg-emerald-50 rounded-2xl p-3 border border-emerald-200">
-                <p className="text-[11px] font-bold text-[#1A7F4B]">إجمالي الربح</p>
-                <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                  {formatRiyal(selectedDay.totalProfit)}{' '}
-                  <span className="text-[11px] font-semibold">ريال</span>
-                </p>
-              </div>
-              <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200">
-                <p className="text-[11px] font-bold text-slate-500">إجمالي المشتريات</p>
-                <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
-                  {formatRiyal(selectedDay.totalPurchases)}{' '}
-                  <span className="text-[11px] font-semibold">ريال</span>
-                </p>
-              </div>
-              <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200">
+              {!isAccountantMode && (
+                <>
+                  <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200">
+                    <p className="text-[11px] font-bold text-slate-500">إجمالي البيع</p>
+                    <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
+                      {formatRiyal(selectedDay.totalSales)}{' '}
+                      <span className="text-[11px] font-semibold">ريال</span>
+                    </p>
+                  </div>
+                  <div className="bg-emerald-50 rounded-2xl p-3 border border-emerald-200">
+                    <p className="text-[11px] font-bold text-[#1A7F4B]">إجمالي الربح</p>
+                    <p className="text-base font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+                      {formatRiyal(selectedDay.totalProfit)}{' '}
+                      <span className="text-[11px] font-semibold">ريال</span>
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200">
+                    <p className="text-[11px] font-bold text-slate-500">إجمالي المشتريات</p>
+                    <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
+                      {formatRiyal(selectedDay.totalPurchases)}{' '}
+                      <span className="text-[11px] font-semibold">ريال</span>
+                    </p>
+                  </div>
+                </>
+              )}
+              <div
+                className={`bg-slate-50 rounded-2xl p-3 border border-slate-200 ${
+                  isAccountantMode ? 'col-span-2 sm:col-span-4' : ''
+                }`}
+              >
                 <p className="text-[11px] font-bold text-slate-500">عدد المبيعات</p>
                 <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
                   {selectedDay.salesCount} عملية
@@ -475,10 +554,12 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                             <p className="text-[11px] font-bold text-red-600 tabular-nums">
                               دين {formatRiyal(sale.remaining)}
                             </p>
-                          ) : (
+                          ) : !isAccountantMode ? (
                             <p className="text-[11px] font-bold text-[#1A7F4B] tabular-nums">
                               ربح {formatRiyal(sale.totalProfit)}
                             </p>
+                          ) : (
+                            <p className="text-[11px] font-bold text-[#1A7F4B]">مدفوع</p>
                           )}
                         </div>
                       </div>
@@ -488,11 +569,12 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
               )}
             </div>
 
-            {/* Purchases of that closed day */}
-            <div className="space-y-2">
-              <h4 className="text-sm font-extrabold text-slate-900">
-                المشتريات ({filteredModalPurchases.length})
-              </h4>
+            {/* Purchases of that closed day (Owner only) */}
+            {!isAccountantMode && (
+              <div className="space-y-2">
+                <h4 className="text-sm font-extrabold text-slate-900">
+                  المشتريات ({filteredModalPurchases.length})
+                </h4>
               {filteredModalPurchases.length === 0 ? (
                 <p className="text-xs font-semibold text-slate-500 bg-slate-50 rounded-xl p-3">
                   لا توجد مشتريات مسجلة في هذا التصنيف لهذا اليوم
@@ -535,7 +617,8 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                   ))}
                 </div>
               )}
-            </div>
+              </div>
+            )}
 
             {/* Receipt Vouchers & Reversals in that Closed Day */}
             {selectedDay.vouchersSnapshot && selectedDay.vouchersSnapshot.length > 0 && (

@@ -22,6 +22,7 @@ import {
   ReceiptVoucher,
   RepairOrder,
   Sale,
+  buildCustomerStatementWhatsAppUrl,
   buildWhatsAppUrl,
   formatArabicDate,
   formatArabicFullDate,
@@ -51,6 +52,7 @@ export interface RecordPaymentResult {
 
 interface CustomersScreenProps {
   shopName?: string;
+  isAccountantMode?: boolean;
   customers: Customer[];
   sales: Sale[];
   payments: Payment[];
@@ -76,6 +78,7 @@ interface CustomersScreenProps {
 
 export const CustomersScreen: React.FC<CustomersScreenProps> = ({
   shopName = 'ورشة الإصلاح',
+  isAccountantMode = false,
   customers,
   sales,
   payments,
@@ -96,8 +99,10 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<'statement' | 'vouchers' | 'operations'>(
-    'statement'
+    isAccountantMode ? 'vouchers' : 'statement'
   );
+  const effectiveTab: 'statement' | 'vouchers' | 'operations' =
+    isAccountantMode && detailTab === 'statement' ? 'vouchers' : detailTab;
 
   // Legacy payment modal (fallback)
   const [payModalCustomer, setPayModalCustomer] = useState<Customer | null>(null);
@@ -325,6 +330,8 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
             </div>
             <div
               className={`rounded-[14px] p-3.5 border ${
+                isAccountantMode ? 'col-span-2 ' : ''
+              }${
                 remainingDebt > 0
                   ? 'bg-red-50 border-red-200'
                   : 'bg-emerald-50 border-emerald-200'
@@ -347,12 +354,14 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                   : '0 ريال (مسدد)'}
               </p>
             </div>
-            <div className="rounded-[14px] bg-[#1A7F4B]/10 p-3.5">
-              <p className="text-xs font-bold text-[#1A7F4B]">ربحت منه</p>
-              <p className="text-lg sm:text-xl font-extrabold text-[#1A7F4B] tabular-nums mt-1">
-                {formatRiyal(customerHistory.totalProfitFromCustomer)} ريال
-              </p>
-            </div>
+            {!isAccountantMode && (
+              <div className="rounded-[14px] bg-[#1A7F4B]/10 p-3.5">
+                <p className="text-xs font-bold text-[#1A7F4B]">ربحت منه</p>
+                <p className="text-lg sm:text-xl font-extrabold text-[#1A7F4B] tabular-nums mt-1">
+                  {formatRiyal(customerHistory.totalProfitFromCustomer)} ريال
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -388,13 +397,34 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
               <MessageCircle className="w-5 h-5 shrink-0" />
               <span>ذكره بالواتساب</span>
             </a>
+
+            {!isAccountantMode && (
+              <a
+                href={buildCustomerStatementWhatsAppUrl(
+                  shopName,
+                  selectedCustomer.name,
+                  selectedCustomer.phone,
+                  bankStatement
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="col-span-2 min-h-[48px] rounded-[14px] bg-slate-900 text-white font-extrabold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>تصدير كشف الحساب واتساب</span>
+              </a>
+            )}
           </div>
         </div>
 
-        {/* 3 Detail Tabs */}
-        <div className="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-[16px] shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+        {/* Detail Tabs */}
+        <div
+          className={`grid ${
+            isAccountantMode ? 'grid-cols-2' : 'grid-cols-3'
+          } gap-1.5 bg-white p-1.5 rounded-[16px] shadow-[0_2px_10px_rgba(0,0,0,0.04)]`}
+        >
           {[
-            { id: 'statement', label: 'كشف حساب' },
+            ...(!isAccountantMode ? [{ id: 'statement', label: 'كشف حساب' }] : []),
             {
               id: 'vouchers',
               label: `السندات (${
@@ -415,7 +445,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                 setDetailTab(tab.id as 'statement' | 'vouchers' | 'operations')
               }
               className={`min-h-[42px] px-2 rounded-[12px] text-xs font-extrabold transition-colors whitespace-nowrap ${
-                detailTab === tab.id
+                effectiveTab === tab.id
                   ? 'bg-[#1A7F4B] text-white'
                   : 'text-slate-600 hover:bg-slate-50'
               }`}
@@ -425,22 +455,22 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
           ))}
         </div>
 
-        {/* TAB 1: Bank-Style Account Statement ("كشف حساب") */}
-        {detailTab === 'statement' && (
+        {/* TAB 1: Account Statement ("كشف حساب") — Owner Only */}
+        {!isAccountantMode && effectiveTab === 'statement' && (
           <div className="bg-white rounded-[16px] shadow-[0_2px_10px_rgba(0,0,0,0.04)] overflow-hidden space-y-0">
             <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="w-5 h-5 text-[#1A7F4B]" />
                 <div>
                   <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                    كشف حساب بنكي — {selectedCustomer.name}
+                    كشف حساب — {selectedCustomer.name}
                   </h3>
                   <p className="text-[11px] font-semibold text-slate-500">
                     مرتب زمنياً من الأقدم إلى الأحدث · اضغط على أي صف للتفاصيل
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-3 text-[11px] font-extrabold tabular-nums">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold tabular-nums">
                 <span className="text-red-600">
                   عليه: {formatRiyal(bankStatement.totalDebit)}
                 </span>
@@ -450,6 +480,20 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                 <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-900">
                   الرصيد: {formatRiyal(bankStatement.finalBalance)}
                 </span>
+                <a
+                  href={buildCustomerStatementWhatsAppUrl(
+                    shopName,
+                    selectedCustomer.name,
+                    selectedCustomer.phone,
+                    bankStatement
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1A7F4B] text-white hover:bg-[#156a3e] transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>تصدير واتساب</span>
+                </a>
               </div>
             </div>
 
@@ -523,7 +567,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
         )}
 
         {/* TAB 2: Vouchers & Legacy Payments ("السندات والدفعات") — NO delete buttons ever */}
-        {detailTab === 'vouchers' && (
+        {effectiveTab === 'vouchers' && (
           <div className="space-y-2.5">
             {customerHistory.custVouchers.length === 0 &&
             customerHistory.custPayments.length === 0 ? (
@@ -613,7 +657,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
         )}
 
         {/* TAB 3: Sales & Repairs ("المبيعات والتصليح") */}
-        {detailTab === 'operations' && (
+        {effectiveTab === 'operations' && (
           <div className="space-y-4">
             {customerHistory.custRepairs.length > 0 && (
               <div className="space-y-2">
@@ -830,7 +874,7 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
                 key={customer.id}
                 type="button"
                 onClick={() => {
-                  setDetailTab('statement');
+                  setDetailTab(isAccountantMode ? 'vouchers' : 'statement');
                   setSelectedId(customer.id);
                 }}
                 className="w-full bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] flex items-center justify-between gap-3 text-right active:scale-[0.99] transition-transform"

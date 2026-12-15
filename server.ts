@@ -869,15 +869,8 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    if (merchant.deviceId) {
-      const validId = isValidDeviceId(deviceId) && doesMerchantMatchDevice(merchant, deviceId, deviceFingerprint);
-      if (!validId) {
-        res.status(403).json({ ok: false, deviceMismatch: true, error: 'هذا الحساب مرتبط بجهاز آخر' });
-        return;
-      }
-      if (isValidDeviceId(deviceId) && merchant.deviceId !== deviceId) {
-        merchant.deviceId = deviceId;
-      }
+    if (isValidDeviceId(deviceId) && !merchant.deviceId) {
+      merchant.deviceId = deviceId;
       if (deviceFingerprint && !merchant.deviceFingerprint) {
         merchant.deviceFingerprint = deviceFingerprint;
       }
@@ -1054,16 +1047,12 @@ async function startServer(): Promise<void> {
         res.status(403).json({ ok: false, error: 'رقم الموبايل غير مطابق للحساب' });
         return;
       }
-      if (merchant.deviceId && !doesMerchantMatchDevice(merchant, rawDeviceId, deviceFingerprint)) {
-        res.status(403).json({ ok: false, error: 'هذا الحساب مرتبط بجهاز آخر' });
-        return;
-      }
       const nowIso = new Date().toISOString();
       merchant.status = 'pending_payment';
       merchant.pendingPlan = plan;
       merchant.pendingAmount = PAID_PLAN_PRICES[plan];
       merchant.paymentReportedAt = nowIso;
-      if (deviceFingerprint) {
+      if (deviceFingerprint && !merchant.deviceFingerprint) {
         merchant.deviceFingerprint = deviceFingerprint;
       }
       merchant.updatedAt = nowIso;

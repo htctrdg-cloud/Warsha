@@ -98,9 +98,10 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     [items]
   );
 
-  const effectiveSelling = isSellingEdited
-    ? Math.max(0, Number(toAsciiDigits(customSellingStr)) || 0)
-    : computedTotalSelling;
+  const effectiveSelling =
+    !isAccountantMode && isSellingEdited
+      ? Math.max(0, Number(toAsciiDigits(customSellingStr)) || 0)
+      : computedTotalSelling;
 
   const effectivePaid = isPaidEdited
     ? Math.max(0, Number(toAsciiDigits(paidStr)) || 0)
@@ -114,6 +115,17 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
   const addProductToCart = (product: Product) => {
     setErrorMessage(null);
     setSuccessMessage(null);
+    if (isAccountantMode) {
+      if (product.sellingPrice === null) {
+        setErrorMessage('هذه القطعة غير مسعرة — لا يمكن بيعها أو تعديل سعرها في وضع المحاسب');
+        return;
+      }
+      const pCur = product.priceCurrency ?? 'YER';
+      if (items.length > 0 && pCur !== saleCurrency) {
+        setErrorMessage('لا يمكن خلط عملات مختلفة في نفس الفاتورة في وضع المحاسب');
+        return;
+      }
+    }
     const unitCost = product.costPrice ?? 0;
     const unitSell = product.sellingPrice ?? 0;
     if (items.length === 0 && product.priceCurrency) {
@@ -260,8 +272,16 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
 
   const handleSubmitSale = () => {
     setErrorMessage(null);
+    if (isAccountantMode && items.length === 0) {
+      setErrorMessage('اختر قطعة مسعّرة من المخزون أولاً');
+      return;
+    }
     if (effectiveSelling <= 0) {
-      setErrorMessage('اكتب مبلغ البيع في خانة "بكم بعت؟"');
+      setErrorMessage(
+        isAccountantMode
+          ? 'اختر قطعة مسعّرة من المخزون لإتمام البيع'
+          : 'اكتب مبلغ البيع في خانة "بكم بعت؟"'
+      );
       return;
     }
 
@@ -530,7 +550,10 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
         <div className="bg-slate-50 border border-slate-200 rounded-[14px] p-3">
           <CurrencyRatePicker
             currency={saleCurrency}
-            onCurrencyChange={setSaleCurrency}
+            onCurrencyChange={(next) => {
+              if (!isAccountantMode) setSaleCurrency(next);
+            }}
+            disabled={isAccountantMode}
             label="عملة مبلغ البيع"
             compact
           />
@@ -545,13 +568,26 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
               type="number"
               inputMode="decimal"
               step="any"
-              value={isSellingEdited ? customSellingStr : computedTotalSelling || ''}
+              readOnly={isAccountantMode}
+              disabled={isAccountantMode}
+              value={
+                isAccountantMode
+                  ? computedTotalSelling || ''
+                  : isSellingEdited
+                    ? customSellingStr
+                    : computedTotalSelling || ''
+              }
               onChange={(e) => {
+                if (isAccountantMode) return;
                 setIsSellingEdited(true);
                 setCustomSellingStr(e.target.value);
               }}
               placeholder="0"
-              className="w-full min-h-[54px] px-4 rounded-[16px] border border-slate-200 bg-slate-50 text-2xl font-extrabold text-slate-900 tabular-nums focus:outline-none focus:border-[#1A7F4B]"
+              className={`w-full min-h-[54px] px-4 rounded-[16px] border text-2xl font-extrabold tabular-nums focus:outline-none ${
+                isAccountantMode
+                  ? 'border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed'
+                  : 'border-slate-200 bg-slate-50 text-slate-900 focus:border-[#1A7F4B]'
+              }`}
             />
           </div>
 

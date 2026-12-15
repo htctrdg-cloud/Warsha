@@ -5,10 +5,12 @@ import {
   isPinLockEnabled,
   saveAccountantPin,
   saveMerchantPin,
+  StoredPinConfig,
   verifyAccountantPin,
   verifyMerchantPin,
   verifyUnlockPin,
 } from '../lib/pinLock';
+import { isDesktopComputerDevice } from '../lib/deviceIdentity';
 
 interface GlassPinLockModalProps {
   mode: 'unlock' | 'setup';
@@ -16,6 +18,11 @@ interface GlassPinLockModalProps {
   shopName: string;
   targetRole?: 'owner' | 'accountant';
   requireOwnerOnly?: boolean;
+  linkedPhone?: string;
+  allowAccountantUnlock?: boolean;
+  currentDeviceId?: string;
+  currentDeviceFingerprint?: string | null;
+  onPinConfigSaved?: (role: 'owner' | 'accountant', cfg: StoredPinConfig) => void;
   onSuccess: () => void;
   onUnlockSuccess?: (role: 'owner' | 'accountant') => void;
   onCancel?: () => void;
@@ -34,6 +41,11 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
   shopName,
   targetRole = 'owner',
   requireOwnerOnly = false,
+  linkedPhone,
+  allowAccountantUnlock = true,
+  currentDeviceId,
+  currentDeviceFingerprint,
+  onPinConfigSaved,
   onSuccess,
   onUnlockSuccess,
   onCancel,
@@ -103,9 +115,16 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
         setBusy(true);
         try {
           if (targetRole === 'accountant') {
-            await saveAccountantPin(merchantId, entered);
+            const onDesktop = isDesktopComputerDevice();
+            const cfg = await saveAccountantPin(merchantId, entered, {
+              linkedPhone,
+              boundDeviceId: onDesktop ? currentDeviceId ?? null : null,
+              boundDeviceFingerprint: onDesktop ? currentDeviceFingerprint ?? null : null,
+            });
+            onPinConfigSaved?.('accountant', cfg);
           } else {
-            await saveMerchantPin(merchantId, entered);
+            const cfg = await saveMerchantPin(merchantId, entered);
+            onPinConfigSaved?.('owner', cfg);
           }
           onSuccess();
         } finally {
@@ -128,8 +147,15 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
             return;
           }
         } else {
-          const matchedRole = await verifyUnlockPin(merchantId, entered);
-          if (matchedRole) {
+          const matchedRole = await verifyUnlockPin(merchantId, entered, {
+            allowAccountant: allowAccountantUnlock,
+          });
+          if (matchedRole === 'accountant_device_blocked') {
+            setPin('');
+            setError('دخول المحاسب متاح فقط من جهاز الكمبيوتر المثبت فيه التطبيق');
+            return;
+          }
+          if (matchedRole === 'owner' || matchedRole === 'accountant') {
             setAttempts(0);
             setError(null);
             setPin('');
@@ -155,12 +181,17 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
       }
     },
     [
+      allowAccountantUnlock,
       attempts,
       busy,
       cooldownSec,
+      currentDeviceFingerprint,
+      currentDeviceId,
       firstPin,
+      linkedPhone,
       merchantId,
       mode,
+      onPinConfigSaved,
       onSuccess,
       onUnlockSuccess,
       requireOwnerOnly,
@@ -209,7 +240,7 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
       ? targetRole === 'accountant'
         ? firstPin
           ? 'أعد إدخال كود المحاسب للتأكيد'
-          : 'اختر كود المحاسب / الموظف (4 أرقام)'
+          : 'اختر كود المحاسب (4 أرقام)'
         : firstPin
           ? 'أعد إدخال الرمز للتأكيد'
           : 'اختر رمز قفل صاحب الورشة (4 أرقام)'
@@ -220,10 +251,10 @@ export const GlassPinLockModal: React.FC<GlassPinLockModalProps> = ({
   const subtitle =
     mode === 'setup'
       ? targetRole === 'accountant'
-        ? 'صلاحيات محدودة: بدون الأرباح، التكلفة، المبيعات/المشتريات اليومية، أو كشف الحساب'
+        ? 'كود من 4 أرقام للدخول بوضع المحاسب'
         : 'سيظهر القفل تلقائياً عند العودة إلى التطبيق'
       : requireOwnerOnly
-        ? 'للخروج من وضع المحاسب والعودة لصلاحيات صاحب الورشة'
+        ? 'أدخل رمز صاحب الورشة للعودة'
         : shopName || 'ورشة الإصلاح';
 
   return (

@@ -8,16 +8,35 @@ import {
   Sparkles,
   BookOpen,
   Download,
+  Lock,
+  UserCheck,
+  Monitor,
 } from 'lucide-react';
 import {
+  fetchSecurityConfigsFromFirestore,
   lookupFirestoreDeviceTrial,
   lookupFirestoreMerchantByPhone,
   syncMerchantAccountToFirestore,
+  syncSecurityConfigToFirestore,
   type MerchantSession,
 } from '../services/shopStore';
 import { apiFetchJson, isServerUnavailableError } from '../lib/api';
-import { resolveDeviceIdentity } from '../lib/deviceIdentity';
+import {
+  isDesktopComputerDevice,
+  resolveDeviceIdentity,
+} from '../lib/deviceIdentity';
 import { deriveMerchantIdFromPhone, normalizePhoneNumber } from '../lib/merchantId';
+import {
+  applyRemoteAccountantPinConfig,
+  applyRemoteOwnerPinConfig,
+  getAccountantPinConfig,
+  getOwnerPinConfig,
+  isAccountantDeviceAuthorized,
+  saveMerchantPin,
+  setSavedAccountantMode,
+  verifyConfigPinHash,
+} from '../lib/pinLock';
+import { normalizeArabicText, toAsciiDigits } from '../lib/smartPurchaseParser';
 import { useSecretTap } from '../lib/useSecretTap';
 import { YemeniShopIcon } from '../components/YemeniShopIcon';
 
@@ -48,15 +67,17 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
   onOpenGuide,
   onOpenInstall,
 }) => {
-  const [mode, setMode] = useState<'register' | 'login'>('register');
+  const [mode, setMode] = useState<'register' | 'owner_login' | 'accountant_login'>('register');
   const [ownerName, setOwnerName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [pinCode, setPinCode] = useState('');
   const [shopName, setShopName] = useState('');
   const [businessType, setBusinessType] = useState('صيانة طاقة شمسية وانفرترات');
   const [customBusinessType, setCustomBusinessType] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
   const handleLogoTap = useSecretTap(onOpenAdminLogin, 5);
+  const isDesktop = isDesktopComputerDevice();
 
   const resolvedBusinessType =
     businessType === 'أخرى' ? customBusinessType.trim() || 'صيانة عامة' : businessType;
@@ -122,12 +143,101 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
     };
   }, [onExpiredDevice]);
 
-  const handlePhoneOnlyLogin = async (e: React.FormEvent) => {
+  const resolveMerchantByPhone = async (
+    cleanPhone: string,
+    deviceId: string,
+    deviceFingerprint: string
+  ): Promise<{ merchant: MerchantSession | null; apiError?: string }> => {
+    let resolvedMerchant: MerchantSession | null = null;
+    let apiError: string | undefined;
+
+    try {
+      const { status, ok, data } = await apiFetchJson<{
+        ok?: boolean;
+        notFound?: boolean;
+        merchant?: MerchantSession;
+        error?: string;
+      }>('/api/merchants/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: cleanPhone,
+          deviceId,
+          deviceFingerprint,
+        }),
+      });
+
+      if (ok && data.ok && data.merchant) {
+        resolvedMerchant = {
+          ...data.merchant,
+          deviceId: data.merchant.deviceId || deviceId,
+          deviceFingerprint: data.merchant.deviceFingerprint || deviceFingerprint,
+        };
+      } else if (status !== 404 && !data.notFound) {
+        apiError = data.error || 'تعذر الدخول حالياً، حاول مرة أخرى';
+      }
+    } catch {
+      // Fallback to Firestore lookup
+    }
+
+    if (!resolvedMerchant && !apiError) {
+      const recovered = await lookupFirestoreMerchantByPhone(
+        cleanPhone,
+        deviceId,
+        deviceFingerprint
+      );
+      if (recovered) {
+        resolvedMerchant = {
+          ...recovered,
+          deviceId,
+          deviceFingerprint,
+        };
+        try {
+          const { ok: syncOk, data: syncData } = await apiFetchJson<{
+            ok?: boolean;
+            merchant?: MerchantSession;
+          }>('/api/merchants/sync-record', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...resolvedMerchant,
+              deviceId,
+              deviceFingerprint,
+            }),
+          });
+          if (syncOk && syncData.ok && syncData.merchant) {
+            resolvedMerchant = {
+              ...syncData.merchant,
+              deviceId: syncData.merchant.deviceId || deviceId,
+              deviceFingerprint: syncData.merchant.deviceFingerprint || deviceFingerprint,
+            };
+          }
+        } catch {
+          // Continue smoothly with recovered account
+        }
+      }
+    }
+
+    return { merchant: resolvedMerchant, apiError };
+  };
+
+  const handleOwnerLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanOwner = ownerName.trim();
     const cleanPhone = phoneNumber.trim();
     const normalizedPhone = normalizePhoneNumber(cleanPhone);
+    const cleanPin = toAsciiDigits(pinCode).replace(/\D+/g, '');
+
+    if (!cleanOwner) {
+      setError('أدخل اسم صاحب الورشة');
+      return;
+    }
     if (!normalizedPhone || normalizedPhone.length < 8) {
-      setError('أدخل رقم موبايل صحيح (8 أرقام على الأقل)');
+      setError('أدخل رقم تلفون صحيح (8 أرقام على الأقل)');
+      return;
+    }
+    if (cleanPin.length !== 4) {
+      setError('أدخل رمز القفل الشخصي المكون من 4 أرقام');
       return;
     }
 
@@ -136,74 +246,15 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
 
     try {
       const { deviceId, deviceFingerprint } = await resolveDeviceIdentity();
-      let resolvedMerchant: MerchantSession | null = null;
+      const { merchant: resolvedMerchant, apiError } = await resolveMerchantByPhone(
+        cleanPhone,
+        deviceId,
+        deviceFingerprint
+      );
 
-      try {
-        const { status, ok, data } = await apiFetchJson<{
-          ok?: boolean;
-          notFound?: boolean;
-          merchant?: MerchantSession;
-          error?: string;
-        }>('/api/merchants/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            phoneNumber: cleanPhone,
-            deviceId,
-            deviceFingerprint,
-          }),
-        });
-
-        if (ok && data.ok && data.merchant) {
-          resolvedMerchant = {
-            ...data.merchant,
-            deviceId: data.merchant.deviceId || deviceId,
-            deviceFingerprint: data.merchant.deviceFingerprint || deviceFingerprint,
-          };
-        } else if (status !== 404 && !data.notFound) {
-          setError(data.error || 'تعذر الدخول حالياً، حاول مرة أخرى');
-          return;
-        }
-      } catch {
-        // Fallback silently to account lookup if primary request could not complete
-      }
-
-      if (!resolvedMerchant) {
-        const recovered = await lookupFirestoreMerchantByPhone(
-          cleanPhone,
-          deviceId,
-          deviceFingerprint
-        );
-        if (recovered) {
-          resolvedMerchant = {
-            ...recovered,
-            deviceId,
-            deviceFingerprint,
-          };
-          try {
-            const { ok: syncOk, data: syncData } = await apiFetchJson<{
-              ok?: boolean;
-              merchant?: MerchantSession;
-            }>('/api/merchants/sync-record', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ...resolvedMerchant,
-                deviceId,
-                deviceFingerprint,
-              }),
-            });
-            if (syncOk && syncData.ok && syncData.merchant) {
-              resolvedMerchant = {
-                ...syncData.merchant,
-                deviceId: syncData.merchant.deviceId || deviceId,
-                deviceFingerprint: syncData.merchant.deviceFingerprint || deviceFingerprint,
-              };
-            }
-          } catch {
-            // Continue smoothly with recovered account
-          }
-        }
+      if (apiError) {
+        setError(apiError);
+        return;
       }
 
       if (!resolvedMerchant) {
@@ -212,11 +263,186 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
         return;
       }
 
+      // Verify owner name matches registered workshop owner name
+      const remoteOwnerNorm = normalizeArabicText(resolvedMerchant.ownerName || '');
+      const enteredOwnerNorm = normalizeArabicText(cleanOwner);
+      if (remoteOwnerNorm && remoteOwnerNorm !== 'فني' && remoteOwnerNorm !== enteredOwnerNorm) {
+        setError('الاسم المدخل غير مطابق لاسم صاحب الورشة المسجل');
+        return;
+      }
+
+      const { ownerPin: remoteOwnerPin, accountantCfg: remoteAcctCfg } =
+        await fetchSecurityConfigsFromFirestore(resolvedMerchant.merchantId);
+      const localOwnerPin = getOwnerPinConfig(resolvedMerchant.merchantId);
+      const effectiveOwnerPin =
+        remoteOwnerPin?.enabled
+          ? remoteOwnerPin
+          : localOwnerPin?.enabled
+            ? localOwnerPin
+            : null;
+
+      if (effectiveOwnerPin) {
+        const pinValid = await verifyConfigPinHash(
+          resolvedMerchant.merchantId,
+          effectiveOwnerPin,
+          cleanPin,
+          'owner'
+        );
+        if (!pinValid) {
+          setError('رمز القفل الشخصي غير صحيح');
+          return;
+        }
+        applyRemoteOwnerPinConfig(resolvedMerchant.merchantId, effectiveOwnerPin);
+        if (!remoteOwnerPin?.enabled) {
+          void syncSecurityConfigToFirestore(
+            resolvedMerchant.merchantId,
+            'owner_pin',
+            effectiveOwnerPin
+          );
+        }
+      } else {
+        // First time setting personal PIN on this account during login
+        const createdPinCfg = await saveMerchantPin(resolvedMerchant.merchantId, cleanPin);
+        void syncSecurityConfigToFirestore(
+          resolvedMerchant.merchantId,
+          'owner_pin',
+          createdPinCfg
+        );
+      }
+
+      if (remoteAcctCfg) {
+        applyRemoteAccountantPinConfig(resolvedMerchant.merchantId, remoteAcctCfg);
+      }
+
+      setSavedAccountantMode(resolvedMerchant.merchantId, false);
       const syncedMerchant = await syncMerchantAccountToFirestore(
-        resolvedMerchant,
+        {
+          ...resolvedMerchant,
+          ownerName:
+            resolvedMerchant.ownerName && resolvedMerchant.ownerName !== 'فني'
+              ? resolvedMerchant.ownerName
+              : cleanOwner,
+        },
         deviceFingerprint
       );
       onRegistered(syncedMerchant);
+    } catch {
+      setError('تأكد من الاتصال بالإنترنت وحاول مرة أخرى');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAccountantLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isDesktopComputerDevice()) {
+      setError('دخول المحاسب متاح فقط من جهاز الكمبيوتر المثبت فيه التطبيق');
+      return;
+    }
+
+    const cleanPhone = phoneNumber.trim();
+    const normalizedPhone = normalizePhoneNumber(cleanPhone);
+    const cleanPin = toAsciiDigits(pinCode).replace(/\D+/g, '');
+
+    if (!normalizedPhone || normalizedPhone.length < 8) {
+      setError('أدخل رقم تلفون صاحب الورشة المربوط');
+      return;
+    }
+    if (cleanPin.length !== 4) {
+      setError('أدخل كود المحاسب المكون من 4 أرقام');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const { deviceId, deviceFingerprint } = await resolveDeviceIdentity();
+      const { merchant: resolvedMerchant, apiError } = await resolveMerchantByPhone(
+        cleanPhone,
+        deviceId,
+        deviceFingerprint
+      );
+
+      if (apiError) {
+        setError(apiError);
+        return;
+      }
+
+      if (!resolvedMerchant) {
+        setError('لا توجد ورشة مسجلة برقم التلفون المدخل');
+        return;
+      }
+
+      const { ownerPin: remoteOwnerPin, accountantCfg: remoteAcctCfg } =
+        await fetchSecurityConfigsFromFirestore(resolvedMerchant.merchantId);
+      const localAcctCfg = getAccountantPinConfig(resolvedMerchant.merchantId);
+      const effectiveAcctCfg =
+        remoteAcctCfg?.enabled
+          ? remoteAcctCfg
+          : localAcctCfg?.enabled
+            ? localAcctCfg
+            : null;
+
+      if (!effectiveAcctCfg || !effectiveAcctCfg.enabled) {
+        setError('كود المحاسب غير مفعّل من صاحب الورشة');
+        return;
+      }
+
+      if (
+        effectiveAcctCfg.linkedPhone &&
+        normalizePhoneNumber(effectiveAcctCfg.linkedPhone) !== normalizedPhone
+      ) {
+        setError('كود المحاسب غير مربوط بهذا الرقم');
+        return;
+      }
+
+      const pinMatches = await verifyConfigPinHash(
+        resolvedMerchant.merchantId,
+        effectiveAcctCfg,
+        cleanPin,
+        'accountant'
+      );
+      if (!pinMatches) {
+        setError('كود المحاسب غير صحيح');
+        return;
+      }
+
+      const authCheck = isAccountantDeviceAuthorized(
+        resolvedMerchant.merchantId,
+        deviceId,
+        deviceFingerprint,
+        effectiveAcctCfg
+      );
+      if (!authCheck.allowed) {
+        setError(authCheck.reason || 'دخول المحاسب مسموح فقط من جهاز الكمبيوتر المثبت فيه التطبيق');
+        return;
+      }
+
+      const updatedAcctCfg = authCheck.needsBinding
+        ? {
+            ...effectiveAcctCfg,
+            linkedPhone: effectiveAcctCfg.linkedPhone || normalizedPhone,
+            boundDeviceId: deviceId,
+            boundDeviceFingerprint: deviceFingerprint || null,
+            updatedAt: new Date().toISOString(),
+          }
+        : effectiveAcctCfg;
+
+      if (remoteOwnerPin) {
+        applyRemoteOwnerPinConfig(resolvedMerchant.merchantId, remoteOwnerPin);
+      }
+      applyRemoteAccountantPinConfig(resolvedMerchant.merchantId, updatedAcctCfg);
+      if (authCheck.needsBinding || !remoteAcctCfg?.enabled) {
+        void syncSecurityConfigToFirestore(
+          resolvedMerchant.merchantId,
+          'accountant_cfg',
+          updatedAcctCfg
+        );
+      }
+
+      setSavedAccountantMode(resolvedMerchant.merchantId, true);
+      onRegistered(resolvedMerchant);
     } catch {
       setError('تأكد من الاتصال بالإنترنت وحاول مرة أخرى');
     } finally {
@@ -251,13 +477,19 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
       const { deviceId, deviceFingerprint } = await resolveDeviceIdentity();
       const canonicalMerchantId = await deriveMerchantIdFromPhone(normalizedPhone);
 
-      // 1. Check if this phone already exists in Firestore (never reset dates/plan)
+      // 1. Check if this phone already exists in Firestore (never hijack existing PIN-protected accounts)
       const existingPhoneAccount = await lookupFirestoreMerchantByPhone(
         cleanPhone,
         deviceId,
         deviceFingerprint
       );
       if (existingPhoneAccount) {
+        const { ownerPin } = await fetchSecurityConfigsFromFirestore(existingPhoneAccount.merchantId);
+        if (ownerPin?.enabled) {
+          setMode('owner_login');
+          setError('هذا الرقم مسجل مسبقاً — سجل الدخول برقم تلفونك ورمز قفلك الشخصي واسمك');
+          return;
+        }
         const updatedSession: MerchantSession = {
           ...existingPhoneAccount,
           ownerName: cleanOwner,
@@ -276,6 +508,7 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
           // ignore
         }
         void syncMerchantAccountToFirestore(updatedSession, deviceFingerprint);
+        setSavedAccountantMode(updatedSession.merchantId, false);
         onRegistered(updatedSession);
         return;
       }
@@ -300,8 +533,8 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
           });
           return;
         }
-        setMode('login');
-        setError('هذا الجهاز مسجل مسبقاً، يرجى الدخول برقم الموبايل المسجل سابقاً');
+        setMode('owner_login');
+        setError('هذا الجهاز مسجل مسبقاً، يرجى الدخول بحساب صاحب الورشة');
         return;
       }
 
@@ -346,8 +579,8 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
         }
 
         if (data.deviceAlreadyRegistered) {
-          setMode('login');
-          setError(data.error || 'هذا الجهاز مسجل مسبقاً، يرجى الدخول برقم الموبايل المسجل سابقاً');
+          setMode('owner_login');
+          setError(data.error || 'هذا الجهاز مسجل مسبقاً، يرجى الدخول بحساب صاحب الورشة');
           return;
         }
 
@@ -401,6 +634,7 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
       }
 
       if (finalSession) {
+        setSavedAccountantMode(finalSession.merchantId, false);
         onRegistered(finalSession);
       }
     } catch {
@@ -429,19 +663,21 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
           <p className="text-sm font-semibold text-slate-600">
             {mode === 'register'
               ? 'سجّل بيانات ورشتك وابدأ إدارة الصيانة والقطع مباشرة'
-              : 'أدخل رقم موبايلك للدخول إلى ورشتك'}
+              : mode === 'owner_login'
+                ? 'دخول صاحب الورشة من أي جهاز برقم التلفون ورمز القفل والاسم'
+                : 'دخول المحاسب من جهاز الكمبيوتر المثبت فيه التطبيق'}
           </p>
         </div>
 
-        {/* Mode Switch: New Workshop vs Returning Phone-Only Login */}
-        <div className="grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-[16px] shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+        {/* Mode Switch: New Workshop | Owner Login | Accountant Login */}
+        <div className="grid grid-cols-3 gap-1 bg-white p-1.5 rounded-[16px] shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
           <button
             type="button"
             onClick={() => {
               setMode('register');
               setError(null);
             }}
-            className={`min-h-[44px] rounded-[12px] text-xs font-extrabold transition-colors ${
+            className={`min-h-[44px] px-1 rounded-[12px] text-[11px] sm:text-xs font-extrabold transition-colors ${
               mode === 'register'
                 ? 'bg-[#1A7F4B] text-white'
                 : 'text-slate-600 hover:text-slate-900'
@@ -452,16 +688,32 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
           <button
             type="button"
             onClick={() => {
-              setMode('login');
+              setMode('owner_login');
+              setPinCode('');
               setError(null);
             }}
-            className={`min-h-[44px] rounded-[12px] text-xs font-extrabold transition-colors ${
-              mode === 'login'
+            className={`min-h-[44px] px-1 rounded-[12px] text-[11px] sm:text-xs font-extrabold transition-colors ${
+              mode === 'owner_login'
                 ? 'bg-[#1A7F4B] text-white'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            دخول برقم الموبايل
+            صاحب الورشة
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('accountant_login');
+              setPinCode('');
+              setError(null);
+            }}
+            className={`min-h-[44px] px-1 rounded-[12px] text-[11px] sm:text-xs font-extrabold transition-colors ${
+              mode === 'accountant_login'
+                ? 'bg-[#1A7F4B] text-white'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            دخول المحاسب
           </button>
         </div>
 
@@ -486,13 +738,29 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
           </div>
         )}
 
-        {mode === 'login' ? (
+        {mode === 'owner_login' ? (
           <form
-            onSubmit={handlePhoneOnlyLogin}
+            onSubmit={handleOwnerLogin}
             className="bg-white rounded-[16px] p-5 sm:p-6 shadow-[0_2px_12px_rgba(0,0,0,0.05)] space-y-4"
           >
             <div className="space-y-1.5">
-              <label className="block text-sm font-extrabold text-slate-800">رقم الموبايل</label>
+              <label className="block text-sm font-extrabold text-slate-800">اسم صاحب الورشة</label>
+              <div className="relative">
+                <User className="w-5 h-5 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
+                  placeholder="الاسم المسجل في الورشة"
+                  className="w-full min-h-[52px] pr-11 pl-4 rounded-[14px] border border-slate-200 bg-slate-50 text-base font-extrabold text-slate-900 focus:outline-none focus:border-[#1A7F4B]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-extrabold text-slate-800">رقم التلفون</label>
               <div className="relative">
                 <Phone className="w-5 h-5 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -504,12 +772,30 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   placeholder="777123456"
-                  className="w-full min-h-[54px] pr-11 pl-4 rounded-[14px] border border-slate-200 bg-slate-50 text-lg font-extrabold tabular-nums text-slate-900 focus:outline-none focus:border-[#1A7F4B]"
+                  className="w-full min-h-[52px] pr-11 pl-4 rounded-[14px] border border-slate-200 bg-slate-50 text-lg font-extrabold tabular-nums text-slate-900 focus:outline-none focus:border-[#1A7F4B]"
                 />
               </div>
-              <p className="text-xs font-semibold text-slate-500">
-                أدخل رقم الموبايل المسجل للدخول مباشرة
-              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-extrabold text-slate-800">
+                رمز القفل الشخصي (4 أرقام)
+              </label>
+              <div className="relative">
+                <Lock className="w-5 h-5 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  required
+                  maxLength={4}
+                  value={pinCode}
+                  onChange={(e) =>
+                    setPinCode(toAsciiDigits(e.target.value).replace(/\D+/g, '').slice(0, 4))
+                  }
+                  placeholder="••••"
+                  className="w-full min-h-[52px] pr-11 pl-4 rounded-[14px] border border-slate-200 bg-slate-50 text-xl tracking-[0.4em] font-extrabold tabular-nums text-slate-900 focus:outline-none focus:border-[#1A7F4B]"
+                />
+              </div>
             </div>
 
             <button
@@ -517,7 +803,72 @@ export const RegistrationScreen: React.FC<RegistrationScreenProps> = ({
               disabled={loading}
               className="w-full min-h-[56px] rounded-[16px] bg-[#1A7F4B] text-white font-extrabold text-lg active:scale-[0.98] transition-transform disabled:opacity-60"
             >
-              {loading ? 'جاري الدخول...' : 'دخول إلى الورشة'}
+              {loading ? 'جاري الدخول...' : 'دخول صاحب الورشة'}
+            </button>
+          </form>
+        ) : mode === 'accountant_login' ? (
+          <form
+            onSubmit={handleAccountantLogin}
+            className="bg-white rounded-[16px] p-5 sm:p-6 shadow-[0_2px_12px_rgba(0,0,0,0.05)] space-y-4"
+          >
+            {!isDesktop && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-[14px] p-3.5 flex items-start gap-2.5">
+                <Monitor className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <p className="text-xs font-extrabold leading-relaxed">
+                  دخول المحاسب متاح فقط من جهاز الكمبيوتر المثبت فيه التطبيق.
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-extrabold text-slate-800">
+                رقم تلفون صاحب الورشة المربوط
+              </label>
+              <div className="relative">
+                <Phone className="w-5 h-5 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  required
+                  minLength={8}
+                  disabled={!isDesktop}
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder="777123456"
+                  className="w-full min-h-[52px] pr-11 pl-4 rounded-[14px] border border-slate-200 bg-slate-50 text-lg font-extrabold tabular-nums text-slate-900 focus:outline-none focus:border-[#1A7F4B] disabled:opacity-60"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-extrabold text-slate-800">
+                كود المحاسب (4 أرقام)
+              </label>
+              <div className="relative">
+                <UserCheck className="w-5 h-5 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  required
+                  maxLength={4}
+                  disabled={!isDesktop}
+                  value={pinCode}
+                  onChange={(e) =>
+                    setPinCode(toAsciiDigits(e.target.value).replace(/\D+/g, '').slice(0, 4))
+                  }
+                  placeholder="••••"
+                  className="w-full min-h-[52px] pr-11 pl-4 rounded-[14px] border border-slate-200 bg-slate-50 text-xl tracking-[0.4em] font-extrabold tabular-nums text-slate-900 focus:outline-none focus:border-[#1A7F4B] disabled:opacity-60"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || !isDesktop}
+              className="w-full min-h-[56px] rounded-[16px] bg-[#1A7F4B] text-white font-extrabold text-lg active:scale-[0.98] transition-transform disabled:opacity-50"
+            >
+              {loading ? 'جاري التحقق...' : 'دخول المحاسب'}
             </button>
           </form>
         ) : (

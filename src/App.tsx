@@ -47,6 +47,7 @@ import {
   SyncQueueItem,
   clearMerchantSession,
   enqueueSync,
+  fetchSecurityConfigsFromFirestore,
   flushSyncQueue,
   getOrCreateDeviceId,
   getSavedMerchantSession,
@@ -60,6 +61,7 @@ import {
   saveMerchantSession,
   subscribeShopData,
   syncMerchantAccountToFirestore,
+  syncSecurityConfigToFirestore,
 } from './services/shopStore';
 import { RegistrationScreen } from './screens/RegistrationScreen';
 import { SubscriptionScreen } from './screens/SubscriptionScreen';
@@ -86,20 +88,27 @@ import {
   isServerUnavailableError,
   WHATSAPP_SUPPORT_DISPLAY,
 } from './lib/api';
-import { resolveDeviceIdentity } from './lib/deviceIdentity';
+import { isDesktopComputerDevice, resolveDeviceIdentity } from './lib/deviceIdentity';
 import { useSecretTap } from './lib/useSecretTap';
 import { usePWAInstall } from './lib/usePWAInstall';
 import { buildClosedDayRecord, getOpenDayContext } from './lib/dayClosing';
 import { computeCustomerDebtMap, computeCustomerDebtSummary } from './lib/debtLedger';
 import {
+  applyRemoteAccountantPinConfig,
+  applyRemoteOwnerPinConfig,
   disableAccountantPin,
   disableMerchantPin,
   dismissPinAdvice,
+  getAccountantPinConfig,
+  getOwnerPinConfig,
   getSavedAccountantMode,
+  isAccountantDeviceAuthorized,
   isAccountantPinEnabled,
   isPinAdviceDismissed,
   isPinLockEnabled,
   setSavedAccountantMode,
+  StoredPinConfig,
+  updateAccountantDeviceBinding,
 } from './lib/pinLock';
 import { saveDailyDeviceBackup } from './lib/dailyBackup';
 
@@ -242,14 +251,9 @@ export default function App() {
 
   const currentDeviceId = deviceIdentity.deviceId;
   const currentFingerprint = deviceIdentity.deviceFingerprint;
-  const isDeviceMatch =
-    session !== null &&
-    (session.deviceId === currentDeviceId ||
-      (Boolean(currentFingerprint) &&
-        (session.deviceFingerprint === currentFingerprint ||
-          session.deviceId === currentFingerprint)));
+  const isDesktopDevice = isDesktopComputerDevice();
   const isMerchantUnlocked =
-    session !== null && !isSessionExpired(session, nowTick) && isDeviceMatch;
+    session !== null && !isSessionExpired(session, nowTick);
 
   // Resolve durable device identity once and keep background day counter ticking silently
   useEffect(() => {
@@ -290,6 +294,39 @@ export default function App() {
     setIsAccountantMode(getSavedAccountantMode(activeMerchantId));
     setShowPinAdvice(!hasOwnerPin && !isPinAdviceDismissed(activeMerchantId));
   }, [activeMerchantId]);
+
+  // Enforce accountant mode strictly on the bound desktop computer
+  useEffect(() => {
+    if (!activeMerchantId || !isAccountantMode) return;
+    if (!isDesktopDevice) {
+      setSavedAccountantMode(activeMerchantId, false);
+      setIsAccountantMode(false);
+      if (isPinLockEnabled(activeMerchantId)) {
+        setIsPinLocked(true);
+      }
+      return;
+    }
+    if (!currentFingerprint) return;
+    const authCheck = isAccountantDeviceAuthorized(
+      activeMerchantId,
+      currentDeviceId,
+      currentFingerprint
+    );
+    if (!authCheck.allowed) {
+      setSavedAccountantMode(activeMerchantId, false);
+      setIsAccountantMode(false);
+      if (isPinLockEnabled(activeMerchantId)) {
+        setIsPinLocked(true);
+      }
+    }
+  }, [
+    activeMerchantId,
+    isAccountantMode,
+    isDesktopDevice,
+    currentDeviceId,
+    currentFingerprint,
+    accountantPinEnabled,
+  ]);
 
   // Lock automatically with glass numeric screen when returning to the app
   useEffect(() => {
@@ -367,12 +404,6 @@ export default function App() {
         `/api/merchants/status?merchantId=${encodeURIComponent(session.merchantId)}&deviceId=${encodeURIComponent(currentDeviceId)}${fpParam}`
       )
         .then(({ status, ok, data }) => {
-          if (status === 403 && data.deviceMismatch) {
-            clearMerchantSession();
-            setSession(null);
-            setRegistrationError(data.error || 'هذا الحساب مرتبط بجهاز آخر');
-            return;
-          }
           if ((status === 404 || data.notFound) && session.phoneNumber) {
             void apiFetchJson<{ ok?: boolean; merchant?: MerchantSession }>(
               '/api/merchants/sync-record',
@@ -442,19 +473,6 @@ export default function App() {
                 applyReconciledSession(session);
                 return;
               }
-              const remoteHasDevice = Boolean(remote.deviceId);
-              const matchesRemoteDevice =
-                !remoteHasDevice ||
-                remote.deviceId === currentDeviceId ||
-                (Boolean(currentFingerprint) &&
-                  (remote.deviceFingerprint === currentFingerprint ||
-                    remote.deviceId === currentFingerprint));
-              if (!matchesRemoteDevice) {
-                clearMerchantSession();
-                setSession(null);
-                setRegistrationError('هذا الحساب مرتبط بجهاز آخر');
-                return;
-              }
               applyReconciledSession({
                 ...remote,
                 deviceId: remote.deviceId || currentDeviceId,
@@ -491,7 +509,52 @@ export default function App() {
       void flushSyncQueue(merchantId);
     }
 
+    const applyRemoteSecurityOwner = (cfg: StoredPinConfig) => {
+      const local = getOwnerPinConfig(merchantId);
+      const localMs = Date.parse(local?.updatedAt || '') || 0;
+      const remoteMs = Date.parse(cfg.updatedAt || '') || 0;
+      if (local && localMs > remoteMs + 3000) return;
+      applyRemoteOwnerPinConfig(merchantId, cfg);
+      const enabled = Boolean(cfg.enabled && cfg.salt && cfg.hash);
+      setPinEnabled(enabled);
+      if (enabled) setShowPinAdvice(false);
+    };
+
+    const applyRemoteSecurityAccountant = (cfg: StoredPinConfig) => {
+      const local = getAccountantPinConfig(merchantId);
+      const localMs = Date.parse(local?.updatedAt || '') || 0;
+      const remoteMs = Date.parse(cfg.updatedAt || '') || 0;
+      if (local && localMs > remoteMs + 3000) return;
+      applyRemoteAccountantPinConfig(merchantId, cfg);
+      const enabled = Boolean(cfg.enabled && cfg.salt && cfg.hash);
+      setAccountantPinEnabled(enabled);
+      const authCheck = isAccountantDeviceAuthorized(
+        merchantId,
+        currentDeviceId,
+        currentFingerprint,
+        cfg
+      );
+      if (!enabled || !authCheck.allowed) {
+        if (getSavedAccountantMode(merchantId)) {
+          setSavedAccountantMode(merchantId, false);
+          setIsAccountantMode(false);
+          if (isPinLockEnabled(merchantId)) {
+            setIsPinLocked(true);
+          }
+        }
+      }
+    };
+
+    if (navigator.onLine) {
+      void fetchSecurityConfigsFromFirestore(merchantId).then(({ ownerPin, accountantCfg }) => {
+        if (ownerPin) applyRemoteSecurityOwner(ownerPin);
+        if (accountantCfg) applyRemoteSecurityAccountant(accountantCfg);
+      });
+    }
+
     const unsubFirestore = subscribeShopData(merchantId, {
+      onOwnerPinConfig: applyRemoteSecurityOwner,
+      onAccountantConfig: applyRemoteSecurityAccountant,
       onProfile: (remoteProfile) => {
         setState((prev) => ({
           ...prev,
@@ -731,6 +794,10 @@ export default function App() {
     setExpiredDeviceSession(null);
     setRegistrationError(null);
     setShowUpgradeScreen(false);
+    setIsPinLocked(false);
+    setPinEnabled(isPinLockEnabled(normalized.merchantId));
+    setAccountantPinEnabled(isAccountantPinEnabled(normalized.merchantId));
+    setIsAccountantMode(getSavedAccountantMode(normalized.merchantId));
 
     const loaded = loadInitialShopState(normalized.merchantId);
     const displayShop = normalized.shopName || normalized.ownerName || loaded.profile.merchantName;
@@ -1186,6 +1253,7 @@ export default function App() {
   };
 
   const handleUpsertProduct = (product: Product) => {
+    if (isAccountantMode) return;
     setState((prev) => {
       const exists = prev.products.some((p) => p.id === product.id);
       const nextProducts = exists
@@ -1201,6 +1269,7 @@ export default function App() {
   };
 
   const handleDeleteProduct = (productId: string) => {
+    if (isAccountantMode) return;
     setState((prev) => ({
       ...prev,
       products: prev.products.filter((p) => p.id !== productId),
@@ -1761,6 +1830,7 @@ export default function App() {
     newProducts: { name: string; quantity: number }[];
     ignoredItems: string[];
   }) => {
+    if (isAccountantMode) return;
     const now = new Date().toISOString();
     const { amount, note, existingAdjustments, newProducts, ignoredItems } = payload;
 
@@ -1956,7 +2026,7 @@ export default function App() {
               <p className="text-[11px] sm:text-xs text-white/85 font-semibold truncate">
                 <span>{screenTitles[activeScreen]}</span>
                 <span aria-hidden="true"> · </span>
-                <span>{isAccountantMode ? 'وضع المحاسب / الموظف' : session.ownerName}</span>
+                <span>{isAccountantMode ? 'وضع المحاسب' : session.ownerName}</span>
                 {!isAccountantMode && (
                   <span className="hidden sm:inline"> · {session.businessType}</span>
                 )}
@@ -2232,14 +2302,9 @@ export default function App() {
                   <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
                     <UserCheck className="w-5 h-5" />
                   </div>
-                  <div>
-                    <p className="text-sm font-extrabold text-slate-900">
-                      أنت الآن في وضع المحاسب / الموظف
-                    </p>
-                    <p className="text-[11px] font-semibold text-slate-600 leading-relaxed">
-                      صلاحيات محدودة بدون المبيعات/المشتريات اليومية، الأرباح التراكمية، سعر التكلفة، أو كشف الحساب.
-                    </p>
-                  </div>
+                  <p className="text-sm font-extrabold text-slate-900">
+                    أنت الآن في وضع المحاسب
+                  </p>
                 </div>
 
                 <button
@@ -2257,7 +2322,7 @@ export default function App() {
                   <ShieldCheck className="w-4 h-4" />
                   <span>
                     {pinEnabled
-                      ? 'الدخول كصاحب الورشة (يتطلب رمز صاحب الورشة)'
+                      ? 'الدخول كصاحب الورشة'
                       : 'العودة إلى وضع صاحب الورشة'}
                   </span>
                 </button>
@@ -2403,7 +2468,8 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            disableMerchantPin(merchantId);
+                            const disabledCfg = disableMerchantPin(merchantId);
+                            void syncSecurityConfigToFirestore(merchantId, 'owner_pin', disabledCfg);
                             setPinEnabled(false);
                             if (!accountantPinEnabled) {
                               setIsPinLocked(false);
@@ -2436,77 +2502,153 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Independent Accountant / Employee PIN Setup */}
+                {/* Accountant PIN Setup */}
                 <div className="border-t border-slate-100 pt-4 space-y-2.5">
                   <p className="text-sm font-extrabold text-slate-800">
-                    كود المحاسب / الموظف (صلاحيات محدودة)
-                  </p>
-                  <p className="text-[11px] font-semibold text-slate-500 leading-relaxed">
-                    كود مستقل يتيح للمحاسب تسجيل التصليحات والمبيعات والسندات دون ظهور المبيعات/المشتريات والأرباح اليومية والتراكمية أو سعر التكلفة أو كشف الحساب.
+                    كود المحاسب
                   </p>
 
                   {!pinEnabled && (
                     <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] font-bold text-amber-900">
-                      ملاحظة: فعّل رمز صاحب الورشة أولاً حتى لا يتمكن المحاسب من العودة إلى صلاحيات صاحب الورشة.
+                      فعّل رمز قفل صاحب الورشة أولاً
                     </div>
                   )}
 
-                  {accountantPinEnabled ? (
-                    <div className="bg-emerald-50 rounded-[14px] p-3.5 space-y-2.5">
-                      <div className="flex items-center gap-2 text-xs font-extrabold text-[#1A7F4B]">
-                        <UserCheck className="w-4 h-4 shrink-0" />
-                        <span>كود المحاسب مفعّل ومستقل عن رمز صاحب الورشة</span>
+                  {(() => {
+                    const acctCfg = getAccountantPinConfig(merchantId);
+                    const linkedPhoneDisplay = acctCfg?.linkedPhone || session.phoneNumber;
+                    const acctAuth = isAccountantDeviceAuthorized(
+                      merchantId,
+                      currentDeviceId,
+                      currentFingerprint,
+                      acctCfg
+                    );
+
+                    return accountantPinEnabled ? (
+                      <div className="bg-emerald-50 rounded-[14px] p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-[#1A7F4B]">
+                          <span className="flex items-center gap-1.5">
+                            <UserCheck className="w-4 h-4 shrink-0" />
+                            <span>كود المحاسب مفعّل</span>
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-700 tabular-nums" dir="ltr">
+                            {linkedPhoneDisplay}
+                          </span>
+                        </div>
+
+                        {isDesktopDevice ? (
+                          acctAuth.allowed ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (acctAuth.needsBinding) {
+                                  const boundCfg = updateAccountantDeviceBinding(
+                                    merchantId,
+                                    currentDeviceId,
+                                    currentFingerprint || null,
+                                    session.phoneNumber
+                                  );
+                                  if (boundCfg) {
+                                    void syncSecurityConfigToFirestore(
+                                      merchantId,
+                                      'accountant_cfg',
+                                      boundCfg
+                                    );
+                                  }
+                                }
+                                applyAccountantMode(true);
+                                setShowShopModal(false);
+                              }}
+                              className="w-full min-h-[44px] rounded-[12px] bg-[#1A7F4B] text-white text-xs font-extrabold flex items-center justify-center gap-2"
+                            >
+                              <UserCheck className="w-4 h-4" />
+                              <span>
+                                {acctAuth.needsBinding
+                                  ? 'ربط هذا الكمبيوتر والدخول بوضع المحاسب'
+                                  : 'الدخول الآن بوضع المحاسب'}
+                              </span>
+                            </button>
+                          ) : (
+                            <div className="space-y-2">
+                              <p className="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2">
+                                مرتبط بكمبيوتر آخر حالياً
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const boundCfg = updateAccountantDeviceBinding(
+                                    merchantId,
+                                    currentDeviceId,
+                                    currentFingerprint || null,
+                                    session.phoneNumber
+                                  );
+                                  if (boundCfg) {
+                                    void syncSecurityConfigToFirestore(
+                                      merchantId,
+                                      'accountant_cfg',
+                                      boundCfg
+                                    );
+                                  }
+                                  applyAccountantMode(true);
+                                  setShowShopModal(false);
+                                }}
+                                className="w-full min-h-[42px] rounded-[12px] bg-[#1A7F4B] text-white text-xs font-extrabold"
+                              >
+                                ربط هذا الكمبيوتر للمحاسب
+                              </button>
+                            </div>
+                          )
+                        ) : (
+                          <div className="rounded-xl bg-white/80 border border-emerald-200 px-3 py-2 text-[11px] font-bold text-slate-700">
+                            دخول المحاسب متاح فقط من جهاز الكمبيوتر المثبت فيه التطبيق
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowShopModal(false);
+                              setPinSetupRole('accountant');
+                              setShowPinSetup(true);
+                            }}
+                            className="min-h-[42px] rounded-[12px] bg-white text-[#1A7F4B] border border-[#1A7F4B]/20 text-xs font-extrabold"
+                          >
+                            تغيير كود المحاسب
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const disabledCfg = disableAccountantPin(merchantId);
+                              void syncSecurityConfigToFirestore(
+                                merchantId,
+                                'accountant_cfg',
+                                disabledCfg
+                              );
+                              setAccountantPinEnabled(false);
+                              applyAccountantMode(false);
+                            }}
+                            className="min-h-[42px] rounded-[12px] bg-red-50 text-red-700 text-xs font-extrabold"
+                          >
+                            إيقاف كود المحاسب
+                          </button>
+                        </div>
                       </div>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => {
-                          applyAccountantMode(true);
                           setShowShopModal(false);
+                          setPinSetupRole('accountant');
+                          setShowPinSetup(true);
                         }}
-                        className="w-full min-h-[44px] rounded-[12px] bg-[#1A7F4B] text-white text-xs font-extrabold flex items-center justify-center gap-2"
+                        className="w-full min-h-[46px] rounded-[12px] bg-emerald-50 text-[#1A7F4B] border border-[#1A7F4B]/25 text-xs font-extrabold flex items-center justify-center gap-2"
                       >
                         <UserCheck className="w-4 h-4" />
-                        <span>الدخول الآن بوضع المحاسب</span>
+                        <span>تفعيل كود المحاسب (4 أرقام)</span>
                       </button>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowShopModal(false);
-                            setPinSetupRole('accountant');
-                            setShowPinSetup(true);
-                          }}
-                          className="min-h-[42px] rounded-[12px] bg-white text-[#1A7F4B] border border-[#1A7F4B]/20 text-xs font-extrabold"
-                        >
-                          تغيير كود المحاسب
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            disableAccountantPin(merchantId);
-                            setAccountantPinEnabled(false);
-                            applyAccountantMode(false);
-                          }}
-                          className="min-h-[42px] rounded-[12px] bg-red-50 text-red-700 text-xs font-extrabold"
-                        >
-                          إيقاف كود المحاسب
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowShopModal(false);
-                        setPinSetupRole('accountant');
-                        setShowPinSetup(true);
-                      }}
-                      className="w-full min-h-[46px] rounded-[12px] bg-emerald-50 text-[#1A7F4B] border border-[#1A7F4B]/25 text-xs font-extrabold flex items-center justify-center gap-2"
-                    >
-                      <UserCheck className="w-4 h-4" />
-                      <span>تفعيل كود المحاسب / الموظف (4 أرقام)</span>
-                    </button>
-                  )}
+                    );
+                  })()}
                 </div>
               </>
             )}
@@ -2565,7 +2707,17 @@ export default function App() {
           mode="setup"
           merchantId={merchantId}
           targetRole={pinSetupRole}
+          linkedPhone={session.phoneNumber}
+          currentDeviceId={currentDeviceId}
+          currentDeviceFingerprint={currentFingerprint}
           shopName={session.shopName || state.profile.merchantName || 'ورشة الإصلاح'}
+          onPinConfigSaved={(role, cfg) => {
+            void syncSecurityConfigToFirestore(
+              merchantId,
+              role === 'owner' ? 'owner_pin' : 'accountant_cfg',
+              cfg
+            );
+          }}
           onSuccess={() => {
             if (pinSetupRole === 'accountant') {
               setAccountantPinEnabled(true);
@@ -2584,8 +2736,29 @@ export default function App() {
         <GlassPinLockModal
           mode="unlock"
           merchantId={merchantId}
+          allowAccountantUnlock={
+            isAccountantDeviceAuthorized(merchantId, currentDeviceId, currentFingerprint).allowed
+          }
           shopName={session.shopName || state.profile.merchantName || 'ورشة الإصلاح'}
           onUnlockSuccess={(role) => {
+            if (role === 'accountant') {
+              const authCheck = isAccountantDeviceAuthorized(
+                merchantId,
+                currentDeviceId,
+                currentFingerprint
+              );
+              if (authCheck.needsBinding) {
+                const boundCfg = updateAccountantDeviceBinding(
+                  merchantId,
+                  currentDeviceId,
+                  currentFingerprint || null,
+                  session.phoneNumber
+                );
+                if (boundCfg) {
+                  void syncSecurityConfigToFirestore(merchantId, 'accountant_cfg', boundCfg);
+                }
+              }
+            }
             applyAccountantMode(role === 'accountant');
           }}
           onSuccess={() => setIsPinLocked(false)}

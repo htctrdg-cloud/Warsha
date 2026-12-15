@@ -107,6 +107,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
   }, [products]);
 
   const openNewModal = () => {
+    if (isAccountantMode) return;
     setIsNewProduct(true);
     setEditingProduct({
       id: makeSafeId('spare'),
@@ -131,6 +132,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
   };
 
   const openEditModal = (product: Product) => {
+    if (isAccountantMode) return;
     setIsNewProduct(false);
     setEditingProduct(product);
     setName(product.name);
@@ -165,6 +167,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAccountantMode) return;
     if (!editingProduct || !name.trim()) return;
 
     onUpsertProduct({
@@ -183,6 +186,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
   };
 
   const startLongPress = (product: Product) => {
+    if (isAccountantMode) return;
     longPressTriggeredRef.current = false;
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTriggeredRef.current = true;
@@ -200,7 +204,9 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
   return (
     <div className="space-y-4">
       <div className="bg-emerald-50 border border-[#1A7F4B]/20 rounded-[16px] px-4 py-3 text-xs sm:text-sm font-bold text-[#1A7F4B]">
-        اضغط على أي قطعة غيار لتعديل اسمها أو كميتها وسعرها، واضغط مطولاً لحذفها
+        {isAccountantMode
+          ? 'أسعار البيع والكميات المتوفرة لقطع الغيار (للعرض فقط)'
+          : 'اضغط على أي قطعة غيار لتعديل اسمها أو كميتها وسعرها، واضغط مطولاً لحذفها'}
       </div>
 
       <div className="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-[16px] shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
@@ -235,15 +241,17 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
             className="w-full min-h-[52px] pr-10 pl-3 rounded-[16px] bg-white border border-slate-200 text-sm sm:text-base font-semibold focus:outline-none focus:border-[#1A7F4B]"
           />
         </div>
-        <button
-          type="button"
-          onClick={openNewModal}
-          className="min-h-[52px] px-3 sm:px-4 rounded-[16px] bg-[#1A7F4B] text-white font-extrabold text-xs sm:text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-transform"
-        >
-          <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
-          <span className="sm:hidden">إضافة +</span>
-          <span className="hidden sm:inline">أضف قطعة جديدة +</span>
-        </button>
+        {!isAccountantMode && (
+          <button
+            type="button"
+            onClick={openNewModal}
+            className="min-h-[52px] px-3 sm:px-4 rounded-[16px] bg-[#1A7F4B] text-white font-extrabold text-xs sm:text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-transform"
+          >
+            <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
+            <span className="sm:hidden">إضافة +</span>
+            <span className="hidden sm:inline">أضف قطعة جديدة +</span>
+          </button>
+        )}
       </div>
 
       {!isAccountantMode && (profitInsights.best || profitInsights.worst) && (
@@ -308,27 +316,8 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
               : null;
           const isLoss = profit !== null && profit < 0;
 
-          return (
-            <button
-              key={product.id}
-              type="button"
-              onMouseDown={() => startLongPress(product)}
-              onMouseUp={cancelLongPress}
-              onMouseLeave={cancelLongPress}
-              onTouchStart={() => startLongPress(product)}
-              onTouchEnd={cancelLongPress}
-              onTouchMove={cancelLongPress}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setConfirmDeleteTarget(product);
-              }}
-              onClick={() => {
-                if (!longPressTriggeredRef.current) {
-                  openEditModal(product);
-                }
-              }}
-              className="w-full bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] text-right flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
-            >
+          const cardInner = (
+            <>
               <div className="min-w-0 space-y-1">
                 <p className="text-base font-extrabold text-slate-900 truncate">
                   {product.name} - <span className="text-[#1A7F4B]">{product.unit}</span>
@@ -362,7 +351,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                   <span className="text-sm font-extrabold text-[#1A7F4B] tabular-nums">
                     {product.sellingPrice !== null
                       ? `${formatRiyal(product.sellingPrice, pCur)} ${pUnit}`
-                      : 'أضف السعر'}
+                      : 'غير مسعّر'}
                   </span>
                 ) : isLoss ? (
                   <div className="text-red-600 font-extrabold text-xs flex items-center gap-1">
@@ -384,12 +373,48 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
                   <span className="text-xs font-extrabold text-[#1A7F4B]">أضف السعر</span>
                 )}
               </div>
+            </>
+          );
+
+          if (isAccountantMode) {
+            return (
+              <div
+                key={product.id}
+                className="w-full bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] text-right flex items-center justify-between gap-3"
+              >
+                {cardInner}
+              </div>
+            );
+          }
+
+          return (
+            <button
+              key={product.id}
+              type="button"
+              onMouseDown={() => startLongPress(product)}
+              onMouseUp={cancelLongPress}
+              onMouseLeave={cancelLongPress}
+              onTouchStart={() => startLongPress(product)}
+              onTouchEnd={cancelLongPress}
+              onTouchMove={cancelLongPress}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setConfirmDeleteTarget(product);
+              }}
+              onClick={() => {
+                if (!longPressTriggeredRef.current) {
+                  openEditModal(product);
+                }
+              }}
+              className="w-full bg-white rounded-[16px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] text-right flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+            >
+              {cardInner}
             </button>
           );
         })}
       </div>
 
-      {editingProduct && (
+      {!isAccountantMode && editingProduct && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleSave}
@@ -551,7 +576,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
         </div>
       )}
 
-      {confirmDeleteTarget && (
+      {!isAccountantMode && confirmDeleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-[16px] p-6 max-w-sm w-full space-y-4">
             <h3 className="text-lg font-extrabold text-slate-900">حذف قطعة الغيار</h3>

@@ -149,6 +149,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
   };
 
   const handlePriceCurrencyChange = (nextCurrency: CurrencyCode) => {
+    if (isAccountantMode) return;
     setFormError(null);
     setPriceCurrency(nextCurrency);
   };
@@ -166,6 +167,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
 
   const handleCreateQuickPart = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAccountantMode) return;
     const cleanName = newName.trim();
     if (!cleanName) return;
     const costRaw = newCost.trim() === '' ? null : Number(toAsciiDigits(newCost));
@@ -223,6 +225,25 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
       );
       return;
     }
+
+    if (isAccountantMode) {
+      if (selectedProduct.sellingPrice === null) {
+        setFormError('هذه القطعة غير مسعرة — لا يمكن تسعيرها في وضع المحاسب');
+        return;
+      }
+      const lockedPrice = selectedProduct.sellingPrice;
+      const lockedCurrency = selectedProduct.priceCurrency ?? 'YER';
+      onConfirmPart({
+        product: selectedProduct,
+        quantity: qty,
+        appliedSellPrice: lockedPrice,
+        originalCurrency: lockedCurrency,
+        originalUnitPrice: lockedPrice,
+        exchangeRate: undefined,
+      });
+      return;
+    }
+
     const priceRaw = Number(toAsciiDigits(priceStr));
     if (!Number.isFinite(priceRaw) || priceRaw < 0 || priceStr.trim() === '') {
       setFormError('أدخل سعر القطعة المعتمد للإصلاح');
@@ -320,17 +341,19 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                   className="w-full min-h-[48px] pr-10 pl-3 rounded-[14px] border border-slate-200 bg-slate-50 text-sm font-semibold focus:outline-none focus:border-[#1A7F4B]"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => setShowNewForm((v) => !v)}
-                className="min-h-[48px] px-3 rounded-[14px] bg-emerald-50 text-[#1A7F4B] font-extrabold text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>قطعة جديدة</span>
-              </button>
+              {!isAccountantMode && (
+                <button
+                  type="button"
+                  onClick={() => setShowNewForm((v) => !v)}
+                  className="min-h-[48px] px-3 rounded-[14px] bg-emerald-50 text-[#1A7F4B] font-extrabold text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>قطعة جديدة</span>
+                </button>
+              )}
             </div>
 
-            {showNewForm && (
+            {!isAccountantMode && showNewForm && (
               <form
                 onSubmit={handleCreateQuickPart}
                 className="bg-emerald-50/60 border border-emerald-200 rounded-[16px] p-3.5 space-y-2.5"
@@ -405,7 +428,9 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
             <div className="max-h-[48vh] overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-[16px]">
               {filteredProducts.length === 0 ? (
                 <div className="p-5 text-center text-xs font-bold text-slate-500">
-                  لا توجد قطع مطابقة — استخدم &quot;قطعة جديدة&quot; لإضافتها
+                  {isAccountantMode
+                    ? 'لا توجد قطع مطابقة في المخزون'
+                    : 'لا توجد قطع مطابقة — استخدم "قطعة جديدة" لإضافتها'}
                 </div>
               ) : (
                 filteredProducts.map((p) => {
@@ -545,12 +570,19 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
 
             <div className="bg-slate-50 border border-slate-200 rounded-[14px] p-3">
               <CurrencyRatePicker
-                currency={priceCurrency}
+                currency={isAccountantMode ? selectedProductCur : priceCurrency}
                 onCurrencyChange={handlePriceCurrencyChange}
+                disabled={isAccountantMode}
                 label="عملة مبلغ القطعة"
                 compact
               />
             </div>
+
+            {isAccountantMode && selectedProduct.sellingPrice === null && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs font-extrabold">
+                هذه القطعة غير مسعرة — لا يمكن تسعيرها في وضع المحاسب
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -574,7 +606,7 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-extrabold text-slate-700">
-                  سعر القطعة ({getCurrencyUnit(priceCurrency)}) *
+                  سعر القطعة ({getCurrencyUnit(isAccountantMode ? selectedProductCur : priceCurrency)}) *
                 </label>
                 <input
                   type="number"
@@ -582,13 +614,26 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
                   required
                   min={0}
                   step="any"
-                  value={priceStr}
+                  readOnly={isAccountantMode}
+                  disabled={isAccountantMode}
+                  value={
+                    isAccountantMode
+                      ? selectedProduct.sellingPrice !== null
+                        ? String(selectedProduct.sellingPrice)
+                        : ''
+                      : priceStr
+                  }
                   onChange={(e) => {
+                    if (isAccountantMode) return;
                     setFormError(null);
                     setPriceStr(e.target.value);
                   }}
-                  placeholder="أدخل السعر"
-                  className="w-full min-h-[50px] px-3.5 rounded-[14px] border border-[#1A7F4B]/40 bg-emerald-50/40 text-lg font-extrabold text-slate-900 tabular-nums focus:outline-none focus:border-[#1A7F4B]"
+                  placeholder={isAccountantMode ? 'غير مسعر' : 'أدخل السعر'}
+                  className={`w-full min-h-[50px] px-3.5 rounded-[14px] border text-lg font-extrabold tabular-nums focus:outline-none ${
+                    isAccountantMode
+                      ? 'border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed'
+                      : 'border-[#1A7F4B]/40 bg-emerald-50/40 text-slate-900 focus:border-[#1A7F4B]'
+                  }`}
                 />
               </div>
             </div>
@@ -597,8 +642,11 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs font-extrabold gap-2">
                 <span className="text-[#1A7F4B]">إجمالي هذه القطعة على الزبون:</span>
                 <span className="text-base text-[#1A7F4B] tabular-nums">
-                  {formatRiyal(rawPriceNum * rawQtyNum, priceCurrency)}{' '}
-                  {getCurrencyUnit(priceCurrency)}
+                  {formatRiyal(
+                    rawPriceNum * rawQtyNum,
+                    isAccountantMode ? selectedProductCur : priceCurrency
+                  )}{' '}
+                  {getCurrencyUnit(isAccountantMode ? selectedProductCur : priceCurrency)}
                 </span>
               </div>
             )}
@@ -619,7 +667,8 @@ export const SimilarPartConfirmModal: React.FC<SimilarPartConfirmModalProps> = (
               </button>
               <button
                 type="submit"
-                className="flex-1 min-h-[52px] rounded-[14px] bg-[#1A7F4B] text-white font-extrabold text-sm flex items-center justify-center gap-2 active:scale-[0.98]"
+                disabled={isAccountantMode && selectedProduct.sellingPrice === null}
+                className="flex-1 min-h-[52px] rounded-[14px] bg-[#1A7F4B] text-white font-extrabold text-sm flex items-center justify-center gap-2 active:scale-[0.98] disabled:opacity-45"
               >
                 <Check className="w-4 h-4" />
                 <span>تأكيد وخصم من المخزون</span>

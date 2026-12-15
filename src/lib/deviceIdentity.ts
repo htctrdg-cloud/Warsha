@@ -266,3 +266,50 @@ export async function resolveDeviceIdentity(): Promise<{
     deviceFingerprint,
   };
 }
+
+export function isDesktopComputerDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = (navigator.userAgent || '').toLowerCase();
+  const platform = (navigator.platform || '').toLowerCase();
+  const maxTouchPoints = typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0;
+
+  // Reject phones, tablets, Android, iPhone, iPad, iPod, and mobile UAs
+  if (
+    /android|iphone|ipad|ipod|mobile|tablet|webos|blackberry|iemobile|opera mini|windows phone/i.test(
+      ua
+    )
+  ) {
+    return false;
+  }
+
+  // Reject iPadOS pretending to be Macintosh desktop Safari (has touch points > 1)
+  if (/macintosh|mac os x/i.test(ua) && maxTouchPoints > 1) {
+    return false;
+  }
+
+  // Require an explicit desktop OS signature
+  return (
+    /windows nt|win32|win64|macintosh|mac os x|cros|x11|linux/i.test(ua) ||
+    /win|mac|linux|cros|x11/i.test(platform)
+  );
+}
+
+export function doesIdentityMatchBinding(
+  boundDeviceId: string | null | undefined,
+  boundFingerprint: string | null | undefined,
+  currentDeviceId: string,
+  currentFingerprint: string | null | undefined
+): boolean {
+  const bId = (boundDeviceId || '').trim();
+  const bFp = (boundFingerprint || '').trim();
+  const cId = (currentDeviceId || '').trim();
+  const cFp = (currentFingerprint || '').trim();
+
+  if (!bId && !bFp) return false;
+  if (bId && cId && bId === cId) return true;
+  if (bFp && cFp && bFp === cFp) return true;
+  if (bId && cFp && bId === cFp) return true;
+  if (bFp && cId && bFp === cId) return true;
+  return false;
+}
+

@@ -131,19 +131,19 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
   },
   {
     id: 'permissions',
-    title: 'كود المحاسب وتصدير كشف الحساب',
-    shortTitle: 'الصلاحيات',
-    badgeText: 'وضع المحاسب + كشف واتساب للمالك',
+    title: 'دخول المالك متعدد الأجهزة وكود المحاسب',
+    shortTitle: 'المحاسب',
+    badgeText: 'دخول المالك + كود المحاسب للكمبيوتر + كشف واتساب',
     summary:
-      'يمكن لصاحب الورشة تفعيل كود مستقل للمحاسب أو الموظف بصلاحيات محدودة، كما ينفرد صاحب الورشة بالاطلاع على كشوف الحساب وتصديرها عبر واتساب.',
+      'يدخل صاحب الورشة برقم تلفونه ورمز قفله الشخصي واسمه من أي جهاز، بينما يُربط كود المحاسب برقم التلفون ويعمل من جهاز الكمبيوتر المثبت فيه التطبيق فقط.',
     steps: [
       {
-        title: '1. تفعيل كود المحاسب وأسعار الصرف لسندات القبض',
-        caption: 'من الإعدادات فعّل رمز المالك وأنشئ كوداً للمحاسب، واضبط أسعار الصرف الافتراضية لسندات القبض (الدولار 535 والسعودي 140) وتبقى قابلة للتعديل داخل السند قبل الحفظ.',
+        title: '1. دخول صاحب الورشة من أي جهاز',
+        caption: 'سجّل الدخول من أي هاتف أو كمبيوتر باستخدام الاسم ورقم التلفون ورمز القفل الشخصي، واضبط أسعار الصرف الافتراضية لسندات القبض من الإعدادات.',
       },
       {
-        title: '2. صلاحيات محدودة تلقائياً للمحاسب',
-        caption: 'عند الدخول بكود المحاسب تختفي مبيعات ومشتريات وأرباح اليوم والأرباح التراكمية وأسعار التكلفة وكشف الحساب.',
+        title: '2. كود المحاسب لجهاز الكمبيوتر فقط',
+        caption: 'يفعّل صاحب الورشة كود المحاسب مربوطاً برقم تلفونه، ويعمل كود المحاسب من جهاز الكمبيوتر المثبت فيه التطبيق فقط دون إمكانية تعديل أو حذف أسعار القطع.',
       },
       {
         title: '3. تصدير كشف حساب الزبون عبر واتساب',
@@ -214,10 +214,10 @@ const ChapterBannerIllustration: React.FC<{ chapterId: GuideSectionId }> = ({ ch
         <div className="space-y-1.5 min-w-0">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-300">
             <UserCheck className="w-3.5 h-3.5" />
-            صلاحيات المحاسب وكشف الحساب
+            دخول المالك وكود المحاسب
           </span>
-          <p className="text-sm sm:text-base font-extrabold">كود مستقل للمحاسب + كشف واتساب للمالك</p>
-          <p className="text-xs font-semibold text-slate-300">حماية الأرباح والتكلفة وكشوف الزبائن</p>
+          <p className="text-sm sm:text-base font-extrabold">المالك من أي جهاز · المحاسب من الكمبيوتر فقط</p>
+          <p className="text-xs font-semibold text-slate-300">مربوط برقم التلفون مع حماية أسعار القطع</p>
         </div>
         <div className="bg-white/15 border border-white/25 rounded-2xl p-3 text-center shrink-0">
           <MessageCircle className="w-7 h-7 mx-auto text-emerald-200" />
@@ -514,15 +514,15 @@ const AnimatedWalkthroughStage: React.FC<{
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                <UserCheck className="w-4 h-4 text-[#1A7F4B]" />
-                كود المحاسب / الموظف
+                <ShieldCheck className="w-4 h-4 text-[#1A7F4B]" />
+                دخول صاحب الورشة من أي جهاز
               </span>
               <span className="text-[11px] font-extrabold text-[#1A7F4B] bg-emerald-50 px-2 py-0.5 rounded-lg">
-                كود مستقل (4 أرقام)
+                متعدد الأجهزة
               </span>
             </div>
             <p className="text-[11px] font-semibold text-slate-500">
-              يُفعّل من الإعدادات لحماية أرباح وأسرار الورشة
+              الاسم + رقم التلفون + رمز القفل الشخصي
             </p>
           </motion.div>
         )}
@@ -535,9 +535,12 @@ const AnimatedWalkthroughStage: React.FC<{
             transition={transition}
             className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-1.5"
           >
-            <p className="text-xs font-extrabold text-amber-950">وضع المحاسب مفعّل:</p>
+            <p className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+              <UserCheck className="w-4 h-4 text-amber-800" />
+              <span>كود المحاسب (جهاز الكمبيوتر فقط)</span>
+            </p>
             <p className="text-[11px] font-bold text-amber-900 leading-relaxed">
-              تختفي أرباح ومبيعات ومشتريات اليوم والأرباح التراكمية وسعر التكلفة وكشف الحساب تلقائياً.
+              مربوط برقم تلفون المالك — يعمل على جهاز الكمبيوتر المثبت فيه التطبيق فقط مع حماية أسعار القطع.
             </p>
           </motion.div>
         )}

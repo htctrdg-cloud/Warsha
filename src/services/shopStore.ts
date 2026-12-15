@@ -17,6 +17,7 @@ import { createPreloadedProducts, mergeMissingSpareParts } from '../data/product
 import { createPreloadedRepairCategories } from '../data/repairCatalog';
 import { getSyncDeviceId } from '../lib/deviceIdentity';
 import { deriveMerchantIdFromPhone, normalizePhoneNumber } from '../lib/merchantId';
+import type { StoredPinConfig } from '../lib/pinLock';
 import {
   ClosedDayPaymentSnapshot,
   ClosedDayPurchaseSnapshot,
@@ -196,7 +197,9 @@ export function loadInitialShopState(merchantId: string | null): ShopDataState {
     merchantStorageKey(activeId, 'deleted_product_ids'),
     []
   );
-  let products = safeReadJson<Product[]>(merchantStorageKey(activeId, 'products'), []);
+  let products = safeReadJson<Product[]>(merchantStorageKey(activeId, 'products'), []).filter(
+    (p) => !p.id.startsWith('ws_cfg_')
+  );
   if (!Array.isArray(products) || products.length === 0) {
     products = createPreloadedProducts();
     if (merchantId) {
@@ -1274,6 +1277,114 @@ export async function adminListFirestoreWorkshops(
   }
 }
 
+const SECURITY_DOC_PREFIX = 'ws_cfg_';
+const OWNER_PIN_DOC_ID = 'ws_cfg_owner_pin';
+const ACCOUNTANT_CFG_DOC_ID = 'ws_cfg_accountant';
+
+function encodeSecurityNote(cfg: StoredPinConfig): string {
+  const boundId = clampStr(cfg.boundDeviceId, 64);
+  const boundFp = clampStr(cfg.boundDeviceFingerprint, 64);
+  const compact: Record<string, unknown> = {
+    e: cfg.enabled ? 1 : 0,
+    s: clampStr(cfg.salt, 40),
+    h: clampStr(cfg.hash, 80),
+  };
+  if (cfg.linkedPhone) compact.p = clampStr(normalizePhoneNumber(cfg.linkedPhone), 20);
+  if (boundId) compact.d = boundId;
+  if (boundFp && boundFp !== boundId) compact.f = boundFp;
+  return JSON.stringify(compact).slice(0, 300);
+}
+
+function decodeSecurityNote(noteRaw: unknown, updatedAt?: string): StoredPinConfig | null {
+  if (typeof noteRaw !== 'string' || !noteRaw.trim()) return null;
+  try {
+    const parsed = JSON.parse(noteRaw) as {
+      e?: number;
+      s?: string;
+      h?: string;
+      p?: string;
+      d?: string;
+      f?: string;
+    };
+    const enabled = parsed.e === 1 && typeof parsed.s === 'string' && typeof parsed.h === 'string';
+    return {
+      enabled,
+      salt: enabled ? String(parsed.s) : '',
+      hash: enabled ? String(parsed.h) : '',
+      dismissedAdvice: true,
+      linkedPhone: typeof parsed.p === 'string' ? normalizePhoneNumber(parsed.p) : '',
+      boundDeviceId: typeof parsed.d === 'string' && parsed.d ? parsed.d : null,
+      boundDeviceFingerprint: typeof parsed.f === 'string' && parsed.f ? parsed.f : null,
+      updatedAt: updatedAt || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function syncSecurityConfigToFirestore(
+  merchantId: string,
+  type: 'owner_pin' | 'accountant_cfg',
+  cfg: StoredPinConfig
+): Promise<void> {
+  if (!merchantId || typeof navigator === 'undefined' || !navigator.onLine) return;
+  const docId = type === 'owner_pin' ? OWNER_PIN_DOC_ID : ACCOUNTANT_CFG_DOC_ID;
+  const nowIso = cfg.updatedAt || new Date().toISOString();
+  try {
+    const ref = doc(db, 'workshops', merchantId, 'spare_parts', docId);
+    await setDoc(
+      ref,
+      {
+        merchantId,
+        name: docId,
+        unit: 'cfg',
+        note: encodeSecurityNote(cfg),
+        costPrice: null,
+        sellingPrice: null,
+        profit: null,
+        stock: null,
+        inventoryCategory: 'spare_part',
+        isCustom: false,
+        clientUpdatedAt: clampStr(nowIso, 40),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: false }
+    );
+  } catch {
+    // Silent background sync
+  }
+}
+
+export async function fetchSecurityConfigsFromFirestore(merchantId: string): Promise<{
+  ownerPin: StoredPinConfig | null;
+  accountantCfg: StoredPinConfig | null;
+}> {
+  if (!merchantId || !/^[a-zA-Z0-9_-]{32,128}$/.test(merchantId)) {
+    return { ownerPin: null, accountantCfg: null };
+  }
+  const readOne = async (docId: string): Promise<StoredPinConfig | null> => {
+    try {
+      const ref = doc(db, 'workshops', merchantId, 'spare_parts', docId);
+      let snap;
+      try {
+        snap = await getDocFromServer(ref);
+      } catch {
+        snap = await getDoc(ref);
+      }
+      if (!snap.exists()) return null;
+      const d = snap.data() as Record<string, unknown>;
+      return decodeSecurityNote(d.note, resolveRemoteUpdatedAt(d));
+    } catch {
+      return null;
+    }
+  };
+  const [ownerPin, accountantCfg] = await Promise.all([
+    readOne(OWNER_PIN_DOC_ID),
+    readOne(ACCOUNTANT_CFG_DOC_ID),
+  ]);
+  return { ownerPin, accountantCfg };
+}
+
 export function subscribeShopData(
   merchantId: string,
   callbacks: {
@@ -1287,6 +1398,8 @@ export function subscribeShopData(
     onReceiptVouchers: (items: ReceiptVoucher[]) => void;
     onClosedDays: (items: ClosedDayRecord[]) => void;
     onProfile: (profile: Partial<ShopProfile>) => void;
+    onOwnerPinConfig?: (cfg: StoredPinConfig) => void;
+    onAccountantConfig?: (cfg: StoredPinConfig) => void;
   }
 ): () => void {
   const unsubProfile = onSnapshot(
@@ -1313,9 +1426,23 @@ export function subscribeShopData(
     query(collection(db, 'workshops', merchantId, 'spare_parts'), where('merchantId', '==', merchantId)),
     (snap) => {
       if (snap.empty) return;
-      const items: Product[] = snap.docs.map((docSnap) => {
+      const items: Product[] = [];
+      for (const docSnap of snap.docs) {
         const d = docSnap.data() as Record<string, unknown>;
-        return {
+        if (docSnap.id === OWNER_PIN_DOC_ID) {
+          const parsed = decodeSecurityNote(d.note, resolveRemoteUpdatedAt(d));
+          if (parsed) callbacks.onOwnerPinConfig?.(parsed);
+          continue;
+        }
+        if (docSnap.id === ACCOUNTANT_CFG_DOC_ID) {
+          const parsed = decodeSecurityNote(d.note, resolveRemoteUpdatedAt(d));
+          if (parsed) callbacks.onAccountantConfig?.(parsed);
+          continue;
+        }
+        if (docSnap.id.startsWith(SECURITY_DOC_PREFIX)) {
+          continue;
+        }
+        items.push({
           id: docSnap.id,
           name: String(d.name ?? ''),
           unit: String(d.unit ?? 'قطعة'),
@@ -1326,9 +1453,11 @@ export function subscribeShopData(
           inventoryCategory: 'spare_part',
           isCustom: Boolean(d.isCustom),
           updatedAt: resolveRemoteUpdatedAt(d),
-        };
-      });
-      callbacks.onProducts(items);
+        });
+      }
+      if (items.length > 0) {
+        callbacks.onProducts(items);
+      }
     },
     () => {}
   );

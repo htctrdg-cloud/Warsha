@@ -271,20 +271,20 @@ export const DebtsScreen: React.FC<DebtsScreenProps> = ({
               const isExpanded = expandedSettledId === customer.id;
               const custPayments = payments
                 .filter((p) => p.customerId === customer.id)
-                .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+                .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
               const custVouchers = receiptVouchers
                 .filter((v) => v.customerId === customer.id)
                 .sort(
                   (a, b) =>
-                    new Date(b.createdAt || b.paymentDate).getTime() -
-                    new Date(a.createdAt || a.paymentDate).getTime()
+                    new Date(a.createdAt || a.paymentDate).getTime() -
+                    new Date(b.createdAt || b.paymentDate).getTime()
                 );
               const custSales = sales
                 .filter((s) => s.customerId === customer.id && s.remaining > 0)
-                .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+                .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
               const custRepairs = repairs
                 .filter((r) => r.customerId === customer.id && r.status !== 'cancelled' && r.totalCost > 0)
-                .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
+                .sort((a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime());
 
               return (
                 <div

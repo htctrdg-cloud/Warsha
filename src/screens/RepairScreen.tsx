@@ -254,7 +254,7 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
           r.power.toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
+      .sort((a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime());
   }, [repairs, statusFilter, searchQuery]);
 
   const openIntakeModal = () => {
@@ -448,8 +448,8 @@ export const RepairScreen: React.FC<RepairScreenProps> = ({
       )
       .sort(
         (a, b) =>
-          new Date(b.createdAt || b.paymentDate).getTime() -
-          new Date(a.createdAt || a.paymentDate).getTime()
+          new Date(a.createdAt || a.paymentDate).getTime() -
+          new Date(b.createdAt || b.paymentDate).getTime()
       );
 
     const directRepairPaid = receiptVouchers

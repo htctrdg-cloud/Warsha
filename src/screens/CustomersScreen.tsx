@@ -175,19 +175,19 @@ export const CustomersScreen: React.FC<CustomersScreenProps> = ({
       };
     const custSales = sales
       .filter((s) => s.customerId === selectedCustomer.id)
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const custPayments = payments
       .filter((p) => p.customerId === selectedCustomer.id)
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const custRepairs = repairs
       .filter((r) => r.customerId === selectedCustomer.id)
-      .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
+      .sort((a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime());
     const custVouchers = receiptVouchers
       .filter((v) => v.customerId === selectedCustomer.id)
       .sort(
         (a, b) =>
-          new Date(b.createdAt || b.paymentDate).getTime() -
-          new Date(a.createdAt || a.paymentDate).getTime()
+          new Date(a.createdAt || a.paymentDate).getTime() -
+          new Date(b.createdAt || b.paymentDate).getTime()
       );
     const salesProfit = custSales.reduce((sum, s) => sum + s.totalProfit, 0);
     const repairsProfit = custRepairs

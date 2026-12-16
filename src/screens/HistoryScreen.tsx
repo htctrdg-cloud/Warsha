@@ -54,7 +54,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   const sortedDays = useMemo(
     () =>
       [...closedDays].sort(
-        (a, b) => new Date(b.closedAt).getTime() - new Date(a.closedAt).getTime()
+        (a, b) => new Date(a.closedAt).getTime() - new Date(b.closedAt).getTime()
       ),
     [closedDays]
   );
@@ -125,19 +125,43 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
   const filteredModalSales = useMemo(() => {
     if (!selectedDay) return [];
-    if (departmentFilter === 'all') return selectedDay.salesSnapshot;
-    return selectedDay.salesSnapshot.filter(
-      (s) => (s.department ?? 'direct_parts') === departmentFilter
+    const list =
+      departmentFilter === 'all'
+        ? selectedDay.salesSnapshot
+        : selectedDay.salesSnapshot.filter(
+            (s) => (s.department ?? 'direct_parts') === departmentFilter
+          );
+    return [...list].sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
     );
   }, [selectedDay, departmentFilter]);
 
   const filteredModalPurchases = useMemo(() => {
     if (!selectedDay) return [];
-    if (departmentFilter === 'all') return selectedDay.purchasesSnapshot;
-    return selectedDay.purchasesSnapshot.filter(
-      (p) => (p.department ?? 'direct_parts') === departmentFilter
+    const list =
+      departmentFilter === 'all'
+        ? selectedDay.purchasesSnapshot
+        : selectedDay.purchasesSnapshot.filter(
+            (p) => (p.department ?? 'direct_parts') === departmentFilter
+          );
+    return [...list].sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
     );
   }, [selectedDay, departmentFilter]);
+
+  const sortedModalVouchers = useMemo(() => {
+    if (!selectedDay?.vouchersSnapshot) return [];
+    return [...selectedDay.vouchersSnapshot].sort(
+      (a, b) => new Date(a.paymentDate).getTime() - new Date(b.paymentDate).getTime()
+    );
+  }, [selectedDay]);
+
+  const sortedModalPayments = useMemo(() => {
+    if (!selectedDay?.paymentsSnapshot) return [];
+    return [...selectedDay.paymentsSnapshot].sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+    );
+  }, [selectedDay]);
 
   return (
     <div className="space-y-4">
@@ -397,7 +421,11 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
                     <div className="col-span-4 flex items-center justify-end gap-1">
                       <span className="text-xs sm:text-sm font-extrabold text-slate-700 tabular-nums">
-                        {day.salesCount} عملية
+                        {(day.salesCount || 0) +
+                          (day.paymentsCount ??
+                            (day.paymentsSnapshot?.length ?? 0) +
+                              (day.vouchersSnapshot?.length ?? 0))}{' '}
+                        عملية
                       </span>
                       <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
                     </div>
@@ -623,13 +651,13 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
             )}
 
             {/* Receipt Vouchers & Reversals in that Closed Day */}
-            {selectedDay.vouchersSnapshot && selectedDay.vouchersSnapshot.length > 0 && (
+            {sortedModalVouchers.length > 0 && (
               <div className="space-y-2">
                 <h4 className="text-sm font-extrabold text-slate-900">
-                  سندات القبض والقيود العكسية ({selectedDay.vouchersSnapshot.length})
+                  سندات القبض والقيود العكسية ({sortedModalVouchers.length})
                 </h4>
                 <div className="space-y-2">
-                  {selectedDay.vouchersSnapshot.map((v) => (
+                  {sortedModalVouchers.map((v) => (
                     <div
                       key={v.id}
                       className={`border rounded-xl p-3 flex items-center justify-between gap-2 ${
@@ -669,13 +697,13 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
               </div>
             )}
 
-            {selectedDay.paymentsSnapshot && selectedDay.paymentsSnapshot.length > 0 && (
+            {sortedModalPayments.length > 0 && (
               <div className="space-y-2">
                 <h4 className="text-sm font-extrabold text-slate-900">
-                  تحصيل الديون ({selectedDay.paymentsSnapshot.length})
+                  تحصيل الديون ({sortedModalPayments.length})
                 </h4>
                 <div className="space-y-2">
-                  {selectedDay.paymentsSnapshot.map((pay) => (
+                  {sortedModalPayments.map((pay) => (
                     <div
                       key={pay.id}
                       className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3 flex items-center justify-between gap-2"

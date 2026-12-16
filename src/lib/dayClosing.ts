@@ -183,18 +183,18 @@ export function buildClosedDayRecord(
   customers: Customer[] = []
 ): ClosedDayRecord {
   const sortedSales = [...context.openSales].sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
   );
   const sortedPurchases = [...context.openPurchases].sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
   );
   const sortedPayments = [...context.openPayments].sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
   );
   const sortedVouchers = [...context.openVouchers].sort(
     (a, b) =>
-      new Date(b.createdAt || b.paymentDate).getTime() -
-      new Date(a.createdAt || a.paymentDate).getTime()
+      new Date(a.createdAt || a.paymentDate).getTime() -
+      new Date(b.createdAt || b.paymentDate).getTime()
   );
   const customerNameById = new Map(customers.map((c) => [c.id, c.name]));
 

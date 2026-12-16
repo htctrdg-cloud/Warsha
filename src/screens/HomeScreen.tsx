@@ -207,22 +207,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   }, [sales, customers, debtLedgers, openDayContext, repairs]);
 
   const filteredSales = useMemo(() => {
-    const sorted = [...openDayContext.openSales].sort(
-      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    const sortedAsc = [...openDayContext.openSales].sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
     );
     if (salesFilter === 'cash') {
-      return sorted.filter((s) => s.paymentMethod === 'cash').slice(0, 15);
+      return sortedAsc.filter((s) => s.paymentMethod === 'cash').slice(-15);
     }
     if (salesFilter === 'wallet') {
-      return sorted.filter((s) => isWalletPayment(s.paymentMethod)).slice(0, 15);
+      return sortedAsc.filter((s) => isWalletPayment(s.paymentMethod)).slice(-15);
     }
-    return sorted.slice(0, 15);
+    return sortedAsc.slice(-15);
   }, [openDayContext.openSales, salesFilter]);
 
   const sortedPurchases = useMemo(
     () =>
       [...purchases].sort(
-        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
       ),
     [purchases]
   );
@@ -257,6 +257,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   const openPurchaseModal = (initialTab: 'register' | 'history' = 'register') => {
+    if (isAccountantMode) return;
     resetPurchaseWizard();
     setPurchaseTab(initialTab);
     setShowPurchaseModal(true);
@@ -318,6 +319,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleStartPurchase = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAccountantMode) return;
     setFormError(null);
 
     const normalizedAmountStr = toAsciiDigits(purchaseAmount).replace(/[^\d.]/g, '');

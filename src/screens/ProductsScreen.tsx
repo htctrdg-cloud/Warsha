@@ -205,7 +205,7 @@ export const ProductsScreen: React.FC<ProductsScreenProps> = ({
     <div className="space-y-4">
       <div className="bg-emerald-50 border border-[#1A7F4B]/20 rounded-[16px] px-4 py-3 text-xs sm:text-sm font-bold text-[#1A7F4B]">
         {isAccountantMode
-          ? 'أسعار البيع والكميات المتوفرة لقطع الغيار (للعرض فقط)'
+          ? 'أسعار البيع والكميات لقطع الغيار (للعرض فقط — لا يمكن تعديل الأسعار أو الكميات)'
           : 'اضغط على أي قطعة غيار لتعديل اسمها أو كميتها وسعرها، واضغط مطولاً لحذفها'}
       </div>
 
